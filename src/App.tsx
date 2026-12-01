@@ -24,10 +24,13 @@ import {
   computeRegimeShiftForDay,
   createDemoEscalaProState,
   deduplicateEscalaProState,
+  expandIsoDateRange,
+  formatIsoDate,
   generateAutomaticScheduleForMonth,
   getYearMonthKey,
   parseIsoDateParts,
   reapplyEmployeeHistoryToSchedules,
+  removeCoveredFaltasFromHistory,
   resolveHourBankBalanceBetweenRecords,
   storageService,
 } from './services/storageService';
@@ -50,7 +53,6 @@ import { CollaboratorsPage } from './components/CollaboratorsPage';
 import { HourBankPage } from './components/HourBankPage';
 import { ImportExportPage } from './components/ImportExportPage';
 import { SettingsPage } from './components/SettingsPage';
-import { Simulator5x2Page } from './components/Simulator5x2Page';
 import { EmployeeModal } from './components/EmployeeModal';
 import { QuickLeaveWizardModal } from './components/QuickLeaveWizardModal';
 import { usePWAInstall } from './hooks/usePWAInstall';
@@ -65,7 +67,6 @@ import {
   LayoutDashboard,
   LogOut,
   RefreshCw,
-  Scale,
   Settings,
   UserPlus,
   Users,
@@ -75,7 +76,6 @@ import {
 const NAV_ITEMS: { id: PageId; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }[] = [
   { id: 'inicio', label: 'Início · Plantão Hoje', shortLabel: 'Início', icon: LayoutDashboard },
   { id: 'escala', label: 'Escala Mensal', shortLabel: 'Escala', icon: CalendarDays },
-  { id: 'simulador_5x2', label: 'Simulador 5x2 (Nova Lei)', shortLabel: 'Simular 5x2', icon: Scale },
   { id: 'colaboradores', label: 'Colaboradores', shortLabel: 'Equipe', icon: Users },
   { id: 'banco_horas', label: 'Banco de Horas', shortLabel: 'Banco', icon: Clock },
   { id: 'importar', label: 'Importar / Exportar', shortLabel: 'Arquivos', icon: FileUp },
@@ -139,6 +139,7 @@ export default function App() {
     open: boolean;
     employeeId: string | null;
     initialType: 'FOLGA' | 'ATESTADO' | 'DECLARACAO_HORAS' | 'FALTA' | 'FERIAS';
+    initialStartDateIso?: string;
   }>({
     open: false,
     employeeId: null,
@@ -704,13 +705,19 @@ export default function App() {
       nextSchedules[ymKey] = monthMap;
 
       // Atualiza histórico e saldo de banco de horas do colaborador
+      // Se a célula da escala mudou para Atestado (AT), BH, Folga (F) ou Plantão (M/T/N), remove eventual FALTA registrada nessa mesma data
+      const targetDateIso = formatIsoDate(year, monthIndex0, day);
       const nextEmployees = prev.employees.map((emp) => {
         if (emp.id !== employeeId) return emp;
         const newBalance =
           Math.round((emp.hourBankBalance + (extraOptions?.extraHoursDelta || 0)) * 100) / 100;
+        const cleanedHistory =
+          cellData.status !== 'FA'
+            ? removeCoveredFaltasFromHistory(emp.history, targetDateIso, 1).nextHistory
+            : emp.history;
         const newHistory = extraOptions?.historyRecord
-          ? [extraOptions.historyRecord, ...emp.history]
-          : emp.history;
+          ? [extraOptions.historyRecord, ...cleanedHistory]
+          : cleanedHistory;
         return {
           ...emp,
           hourBankBalance: newBalance,
@@ -788,22 +795,31 @@ export default function App() {
     );
   };
 
-  // Registra Folga (F), Falta (FA), Atestado Médico (AT) ou Férias (FE) a partir do Prontuário
+  // Registra Folga (F), Falta (FA), Atestado Médico (AT), Férias (FE) ou Banco de Horas (BH) a partir do Prontuário
   const handleRegisterAbsenceOrLeave = (
     employeeId: string,
     record: AbsenceRecord,
-    statusToApply: 'F' | 'FA' | 'AT' | 'FE'
+    statusToApply: 'F' | 'FA' | 'AT' | 'FE' | 'BH',
+    hourBankDelta?: number
   ) => {
     commitUserMutation((prev) => {
       const nextEmployees = prev.employees.map((emp) => {
         if (emp.id !== employeeId) return emp;
+        const cleanedHistory =
+          statusToApply !== 'FA'
+            ? removeCoveredFaltasFromHistory(emp.history, record.startDate, record.daysCount)
+                .nextHistory
+            : emp.history;
+        const nextBal =
+          Math.round((emp.hourBankBalance + (hourBankDelta || 0)) * 100) / 100;
         return {
           ...emp,
-          history: [record, ...emp.history],
+          hourBankBalance: nextBal,
+          history: [record, ...cleanedHistory],
         };
       });
 
-      const nextSchedules = applyAbsenceToSchedules(
+      let nextSchedules = applyAbsenceToSchedules(
         prev.schedules,
         employeeId,
         record.startDate,
@@ -811,6 +827,34 @@ export default function App() {
         statusToApply,
         record.reason
       );
+
+      // Se for BH (Banco de Horas), grava também as horas descontadas na(s) célula(s) da escala
+      if (statusToApply === 'BH') {
+        const coveredDates = expandIsoDateRange(record.startDate, record.daysCount);
+        const perDayDelta =
+          hourBankDelta !== undefined && coveredDates.length > 0
+            ? Math.round((hourBankDelta / coveredDates.length) * 100) / 100
+            : hourBankDelta;
+        coveredDates.forEach((isoDate) => {
+          const { year, monthIndex0, day } = parseIsoDateParts(isoDate);
+          const ymKey = getYearMonthKey(year, monthIndex0);
+          const monthMap = { ...(nextSchedules[ymKey] || {}) };
+          const empMap = { ...(monthMap[employeeId] || {}) };
+          const existingCell = empMap[day] || { status: 'BH' as ShiftStatus };
+          empMap[day] = {
+            ...existingCell,
+            status: 'BH',
+            note: record.reason,
+            extraHours: perDayDelta,
+            timeTrackingSubType: record.timeTrackingSubType || 'FOLGA_BH',
+          };
+          monthMap[employeeId] = empMap;
+          nextSchedules = {
+            ...nextSchedules,
+            [ymKey]: monthMap,
+          };
+        });
+      }
 
       return {
         ...prev,
@@ -823,16 +867,18 @@ export default function App() {
 
   const handleOpenQuickLeaveWizard = (
     employeeId: string | null = null,
-    initialType: 'FOLGA' | 'ATESTADO' | 'DECLARACAO_HORAS' | 'FALTA' | 'FERIAS' = 'ATESTADO'
+    initialType: 'FOLGA' | 'ATESTADO' | 'DECLARACAO_HORAS' | 'FALTA' | 'FERIAS' = 'ATESTADO',
+    initialStartDateIso?: string
   ) => {
     setQuickWizardConfig({
       open: true,
       employeeId,
       initialType,
+      initialStartDateIso,
     });
   };
 
-  // Aplica Folga, Atestado Médico, Declaração de Horas, Controle de Horário, Falta ou Férias
+  // Aplica Folga, Atestado Médico, Declaração de Horas, Controle de Horário, Falta, Férias ou Banco do Dia (BH)
   const handleApplyLeaveOrOccurrence = (params: {
     employeeId: string;
     record: AbsenceRecord;
@@ -845,10 +891,18 @@ export default function App() {
         if (emp.id !== params.employeeId) return emp;
         const nextBal =
           Math.round((emp.hourBankBalance + (params.hourBankDelta || 0)) * 100) / 100;
+        const cleanedHistory =
+          params.record.type !== 'FALTA'
+            ? removeCoveredFaltasFromHistory(
+                emp.history,
+                params.record.startDate,
+                params.record.daysCount
+              ).nextHistory
+            : emp.history;
         return {
           ...emp,
           hourBankBalance: nextBal,
-          history: [params.record, ...emp.history],
+          history: [params.record, ...cleanedHistory],
         };
       });
 
@@ -870,40 +924,55 @@ export default function App() {
           params.record.type === 'BANCO_HORAS' ||
           params.scheduleStatusToApply === 'BH')
       ) {
-        const { year, monthIndex0, day } = parseIsoDateParts(params.record.startDate);
-        const ymKey = getYearMonthKey(year, monthIndex0);
-        const monthMap = { ...(prev.schedules[ymKey] || {}) };
-        const empMap = { ...(monthMap[params.employeeId] || {}) };
-        const existingCell = empMap[day];
-        const defaultStatus = computeRegimeShiftForDay(targetEmp, year, monthIndex0, day);
+        const coveredDates = expandIsoDateRange(
+          params.record.startDate,
+          params.record.daysCount || 1
+        );
+        const perDayDelta =
+          params.hourBankDelta !== undefined && coveredDates.length > 0
+            ? Math.round((params.hourBankDelta / coveredDates.length) * 100) / 100
+            : params.hourBankDelta;
 
-        empMap[day] = {
-          ...(existingCell || {}),
-          status:
-            params.scheduleStatusToApply === 'BH'
-              ? 'BH'
-              : existingCell?.status || defaultStatus,
-          note: params.record.reason,
-          extraHours:
-            params.hourBankDelta !== undefined && params.hourBankDelta !== 0
-              ? Math.round(((existingCell?.extraHours || 0) + params.hourBankDelta) * 100) / 100
-              : existingCell?.extraHours,
-          timeTrackingSubType: params.record.timeTrackingSubType,
-          plannedStartTime: params.record.plannedStartTime,
-          plannedEndTime: params.record.plannedEndTime,
-          actualStartTime: params.record.actualStartTime,
-          actualEndTime: params.record.actualEndTime,
-          declarationDelivered: params.record.declarationDelivered,
-          abonedHours:
-            (params.hourBankDelta || 0) === 0 && params.record.hoursDuration
-              ? params.record.hoursDuration
-              : existingCell?.abonedHours,
-        };
-        monthMap[params.employeeId] = empMap;
-        nextSchedules = {
-          ...prev.schedules,
-          [ymKey]: monthMap,
-        };
+        coveredDates.forEach((isoDate) => {
+          const { year, monthIndex0, day } = parseIsoDateParts(isoDate);
+          const ymKey = getYearMonthKey(year, monthIndex0);
+          const monthMap = { ...(nextSchedules[ymKey] || {}) };
+          const empMap = { ...(monthMap[params.employeeId] || {}) };
+          const existingCell = empMap[day];
+          const defaultStatus = computeRegimeShiftForDay(targetEmp, year, monthIndex0, day);
+
+          empMap[day] = {
+            ...(existingCell || {}),
+            status:
+              params.scheduleStatusToApply === 'BH'
+                ? 'BH'
+                : existingCell?.status === 'FA'
+                ? defaultStatus
+                : existingCell?.status || defaultStatus,
+            note: params.record.reason,
+            extraHours:
+              perDayDelta !== undefined && perDayDelta !== 0
+                ? params.scheduleStatusToApply === 'BH'
+                  ? perDayDelta
+                  : Math.round(((existingCell?.extraHours || 0) + perDayDelta) * 100) / 100
+                : existingCell?.extraHours,
+            timeTrackingSubType: params.record.timeTrackingSubType,
+            plannedStartTime: params.record.plannedStartTime,
+            plannedEndTime: params.record.plannedEndTime,
+            actualStartTime: params.record.actualStartTime,
+            actualEndTime: params.record.actualEndTime,
+            declarationDelivered: params.record.declarationDelivered,
+            abonedHours:
+              (params.hourBankDelta || 0) === 0 && params.record.hoursDuration
+                ? params.record.hoursDuration
+                : existingCell?.abonedHours,
+          };
+          monthMap[params.employeeId] = empMap;
+          nextSchedules = {
+            ...nextSchedules,
+            [ymKey]: monthMap,
+          };
+        });
       }
 
       return {
@@ -1526,51 +1595,6 @@ export default function App() {
             />
           )}
 
-          {navContext.activePage === 'simulador_5x2' && (
-            <Simulator5x2Page
-              state={state}
-              onApplySimulated5x2ToMainSchedule={({
-                rows,
-                convertSelectedTo5x2Regime,
-                workHoursOverride,
-              }) => {
-                const payload = rows
-                  .map((r) => {
-                    const matched = state.employees.find(
-                      (e) =>
-                        e.active &&
-                        normalizeEmpLookup(e.name) === normalizeEmpLookup(r.name)
-                    );
-                    if (!matched) return null;
-                    const cells = Object.entries(r.dayShifts).map(([isoKey, status]) => {
-                      const { year, monthIndex0, day } = parseIsoDateParts(isoKey);
-                      return {
-                        ymKey: getYearMonthKey(year, monthIndex0),
-                        day,
-                        status,
-                        note: 'Aplicado pelo Simulador 5x2 (Nova Lei)',
-                      };
-                    });
-                    return {
-                      employeeId: matched.id,
-                      updatedRegime: convertSelectedTo5x2Regime
-                        ? ('5x2' as ScheduleRegime)
-                        : undefined,
-                      updatedWorkHours: convertSelectedTo5x2Regime
-                        ? workHoursOverride
-                        : undefined,
-                      cells,
-                    };
-                  })
-                  .filter((item): item is NonNullable<typeof item> => item !== null);
-
-                if (payload.length > 0) {
-                  handleApplyImportedSchedule(payload);
-                }
-              }}
-            />
-          )}
-
           {navContext.activePage === 'colaboradores' && (
             <CollaboratorsPage
               state={state}
@@ -1629,9 +1653,9 @@ export default function App() {
         </main>
       </div>
 
-      {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA (BOTTOM TAB BAR COM 7 ABAS NO MOBILE < 768px) */}
+      {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA (BOTTOM TAB BAR COM 6 ABAS NO MOBILE < 768px) */}
       <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe">
-        <div className="grid grid-cols-7 items-center h-16">
+        <div className="grid grid-cols-6 items-center h-16">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = navContext.activePage === item.id;
@@ -1645,7 +1669,7 @@ export default function App() {
                 }`}
               >
                 <Icon className="w-4 h-4" />
-                <span className="text-[9.5px] font-bold tracking-tight mt-1 whitespace-nowrap">
+                <span className="text-[10px] font-bold tracking-tight mt-1 whitespace-nowrap">
                   {item.shortLabel}
                 </span>
               </button>
@@ -1676,6 +1700,7 @@ export default function App() {
           state={state}
           initialEmployeeId={quickWizardConfig.employeeId}
           initialType={quickWizardConfig.initialType}
+          initialStartDateIso={quickWizardConfig.initialStartDateIso}
           onClose={() =>
             setQuickWizardConfig((prev) => ({
               ...prev,

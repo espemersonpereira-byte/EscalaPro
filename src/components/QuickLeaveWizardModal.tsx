@@ -34,11 +34,12 @@ interface QuickLeaveWizardModalProps {
   state: EscalaProState;
   initialEmployeeId?: string | null;
   initialType?: 'FOLGA' | 'ATESTADO' | 'DECLARACAO_HORAS' | 'FALTA' | 'FERIAS';
+  initialStartDateIso?: string;
   onClose: () => void;
   onApplyLeaveOrOccurrence: (payload: {
     employeeId: string;
     record: AbsenceRecord;
-    scheduleStatusToApply?: 'F' | 'AT' | 'FA' | 'FE';
+    scheduleStatusToApply?: 'F' | 'AT' | 'FA' | 'FE' | 'BH';
     hourBankDelta?: number;
   }) => void;
 }
@@ -47,6 +48,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
   state,
   initialEmployeeId,
   initialType = 'ATESTADO',
+  initialStartDateIso,
   onClose,
   onApplyLeaveOrOccurrence,
 }) => {
@@ -77,9 +79,11 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
   >(initialType);
 
   // 3. Campos de Data de Início e Quantidade de Dias
-  const [startDateIso, setStartDateIso] = useState<string>(todayIso);
+  const [startDateIso, setStartDateIso] = useState<string>(initialStartDateIso || todayIso);
   const [daysCount, setDaysCount] = useState<number>(
-    initialType === 'FERIAS'
+    initialStartDateIso
+      ? 1
+      : initialType === 'FERIAS'
       ? 15
       : initialType === 'FALTA' || initialType === 'FOLGA'
       ? 1

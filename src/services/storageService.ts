@@ -213,6 +213,112 @@ export function formatDecimalHoursPtBr(hours: number, showPlusSign = false): str
 }
 
 /**
+ * Calcula a carga horária diária padrão do plantão de um colaborador a partir de `workHours` e `regime`.
+ * Ex: "07:00 às 19:00" -> 12h, "08:00 às 17:00" (5x2) -> 8h, "07:00 às 13:00" -> 6h.
+ */
+export function getEmployeeShiftDurationHours(emp: Employee): number {
+  const parsed = parseEmployeeWorkHours(emp.workHours, emp.defaultShift);
+  const diff = computeHoursDiffBetweenTimes(parsed.plannedStart, parsed.plannedEnd);
+  if (diff > 0 && diff <= 24) {
+    if ((emp.regime === '5x2' || emp.regime === '6x1') && diff >= 8.5 && diff <= 10) {
+      return Math.round((diff - 1) * 10) / 10;
+    }
+    return Math.round(diff * 10) / 10;
+  }
+  return emp.regime === '12x36_ODD' || emp.regime === '12x36_EVEN' ? 12 : 8;
+}
+
+/**
+ * Expande uma data inicial YYYY-MM-DD e quantidade de dias em uma lista de datas YYYY-MM-DD cobertas.
+ */
+export function expandIsoDateRange(startDateIso: string, daysCount = 1): string[] {
+  if (!startDateIso) return [];
+  const { year, monthIndex0, day } = parseIsoDateParts(startDateIso);
+  const startObj = new Date(year, monthIndex0, day);
+  const safeDays = Math.max(1, Math.min(365, Number(daysCount) || 1));
+  const dates: string[] = [];
+  for (let i = 0; i < safeDays; i++) {
+    const dObj = new Date(startObj);
+    dObj.setDate(startObj.getDate() + i);
+    dates.push(formatIsoDate(dObj.getFullYear(), dObj.getMonth(), dObj.getDate()));
+  }
+  return dates;
+}
+
+/**
+ * Remove automaticamente registros de FALTA do histórico que caem em datas agora justificadas
+ * por Atestado Médico, Banco de Horas (BH), Folga, Declaração de Horas ou Férias.
+ */
+export function removeCoveredFaltasFromHistory(
+  history: AbsenceRecord[],
+  justifiedStartDateIso: string,
+  justifiedDaysCount = 1
+): { nextHistory: AbsenceRecord[]; removedFaltaDates: string[] } {
+  const coveredSet = new Set(expandIsoDateRange(justifiedStartDateIso, justifiedDaysCount));
+  if (coveredSet.size === 0) {
+    return { nextHistory: history || [], removedFaltaDates: [] };
+  }
+
+  const removedFaltaDates: string[] = [];
+  const nextHistory: AbsenceRecord[] = [];
+
+  for (const rec of history || []) {
+    if (!rec) continue;
+    if (rec.type === 'FALTA') {
+      const faltaDates = expandIsoDateRange(rec.startDate, rec.daysCount || 1);
+      const overlapping = faltaDates.filter((d) => coveredSet.has(d));
+      if (overlapping.length > 0) {
+        removedFaltaDates.push(...overlapping);
+        continue; // Retira a falta pois foi substituída pelo Atestado / BH / Folga
+      }
+    }
+    nextHistory.push(rec);
+  }
+
+  return {
+    nextHistory,
+    removedFaltaDates: Array.from(new Set(removedFaltaDates)),
+  };
+}
+
+/**
+ * Reconcilia o histórico de um colaborador: caso exista um Atestado, Férias, Folga ou Banco de Horas
+ * cobrindo a mesma data de uma Falta anterior, a Falta é retirada automaticamente.
+ */
+export function reconcileJustifiedFaltasInHistory(history: AbsenceRecord[]): AbsenceRecord[] {
+  if (!Array.isArray(history) || history.length === 0) return [];
+  const justifiedDates = new Set<string>();
+
+  for (const rec of history) {
+    if (!rec || !rec.startDate) continue;
+    if (
+      rec.type === 'ATESTADO' ||
+      rec.type === 'FERIAS' ||
+      rec.type === 'BANCO_HORAS' ||
+      rec.type === 'FOLGA' ||
+      rec.type === 'DECLARACAO_HORAS'
+    ) {
+      for (const iso of expandIsoDateRange(rec.startDate, rec.daysCount || 1)) {
+        justifiedDates.add(iso);
+      }
+    }
+  }
+
+  if (justifiedDates.size === 0) return history;
+
+  return history.filter((rec) => {
+    if (!rec) return false;
+    if (rec.type === 'FALTA') {
+      const faltaDates = expandIsoDateRange(rec.startDate, rec.daysCount || 1);
+      if (faltaDates.some((d) => justifiedDates.has(d))) {
+        return false; // Retira a falta do dia que possui Atestado / BH / Folga
+      }
+    }
+    return true;
+  });
+}
+
+/**
  * Hidrata metadados de controle de horário (ficou até mais tarde, entrou mais tarde c/ declaração, atraso, etc.)
  * a partir do texto de `reason` caso o registro tenha vindo do Firestore.
  */
@@ -478,14 +584,31 @@ export function reapplyEmployeeHistoryToSchedules(
 
         const existingCell = updated[ymKey]?.[emp.id]?.[dNum];
         const defaultRegime = computeRegimeShiftForDay(emp, y, m0, dNum);
-        // Se a célula não existir ou ainda estiver no valor padrão de regime sem edição manual, aplica o histórico
-        if (!existingCell || (existingCell.status === defaultRegime && !existingCell.note)) {
+        const isJustifyingPriorFalta =
+          existingCell?.status === 'FA' &&
+          (statusToApply === 'AT' ||
+            statusToApply === 'BH' ||
+            statusToApply === 'F' ||
+            statusToApply === 'FE');
+        const isCertificateOrVacationOverride =
+          statusToApply === 'AT' || statusToApply === 'FE';
+
+        // Aplica o histórico se a célula não existir, estiver no padrão, for um Atestado/Férias ou estiver substituindo uma Falta (FA) anterior
+        if (
+          !existingCell ||
+          (existingCell.status === defaultRegime && !existingCell.note) ||
+          isJustifyingPriorFalta ||
+          isCertificateOrVacationOverride
+        ) {
           const monthMap = { ...(updated[ymKey] || {}) };
           const empMap: Record<number, ScheduleCellData> = { ...(monthMap[emp.id] || {}) };
           empMap[dNum] = {
             ...(existingCell || {}),
             status: statusToApply,
-            note: existingCell?.note || rec.reason,
+            note:
+              isJustifyingPriorFalta || isCertificateOrVacationOverride
+                ? rec.reason
+                : existingCell?.note || rec.reason,
           };
           monthMap[emp.id] = empMap;
           updated = {
@@ -749,7 +872,10 @@ export function deduplicateEscalaProState(state: EscalaProState): EscalaProState
     }
   }
 
-  const dedupedEmployees = Array.from(employeesByName.values());
+  const dedupedEmployees = Array.from(employeesByName.values()).map((emp) => ({
+    ...emp,
+    history: reconcileJustifiedFaltasInHistory(emp.history || []),
+  }));
   const validEmpIds = new Set(dedupedEmployees.map((e) => e.id));
 
   // 3. Atualiza e limpa as células da escala mensal (redirecionando empId e unitOverrideId)

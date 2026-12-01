@@ -12,6 +12,7 @@ import {
   formatDateWithWeekdayPtBr,
   formatDecimalHoursPtBr,
   formatIsoDate,
+  getEmployeeShiftDurationHours,
   hydrateTimeTrackingRecord,
   matchEmployeeByName,
   parseEmployeeWorkHours,
@@ -58,6 +59,7 @@ interface HourBankPageProps {
   onApplyLeaveOrOccurrence?: (params: {
     employeeId: string;
     record: AbsenceRecord;
+    scheduleStatusToApply?: 'F' | 'AT' | 'FA' | 'FE' | 'BH';
     hourBankDelta?: number;
   }) => void;
   onToggleDeclarationDelivered?: (recordId: string, employeeId: string) => void;
@@ -135,6 +137,10 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
   const [actualEnd, setActualEnd] = useState<string>('21:00');
   const [declDelivered, setDeclDelivered] = useState<boolean>(true);
   const [timeReason, setTimeReason] = useState<string>('');
+  const [bhDayPeriodMode, setBhDayPeriodMode] = useState<
+    'DIA_TODO' | 'MEIO_PERIODO' | 'PERSONALIZADO'
+  >('DIA_TODO');
+  const [bhDayCustomHours, setBhDayCustomHours] = useState<number>(12);
   const [timeLogFilter, setTimeLogFilter] = useState<
     'TODOS' | 'FICOU_MAIS_TARDE' | 'DECLARACOES' | 'DECLARACOES_PENDENTES' | 'DESCONTOS_BH'
   >('TODOS');
@@ -144,22 +150,34 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
     [activeEmployees, timeEmpId]
   );
 
+  const selectedEmpFullShiftHours = useMemo(
+    () => (selectedTimeEmp ? getEmployeeShiftDurationHours(selectedTimeEmp) : 12),
+    [selectedTimeEmp]
+  );
+
   // Atualiza horários base ao trocar de colaborador ou cenário no formulário rápido
   const handleSelectTimeEmployee = (empId: string) => {
     setTimeEmpId(empId);
     const emp = activeEmployees.find((e) => e.id === empId);
     if (emp) {
       const parsed = parseEmployeeWorkHours(emp.workHours);
+      const shiftH = getEmployeeShiftDurationHours(emp);
       setPlannedStart(parsed.plannedStart);
       setPlannedEnd(parsed.plannedEnd);
-      applyTimeScenarioPreset(timeScenario, parsed.plannedStart, parsed.plannedEnd);
+      if (bhDayPeriodMode === 'DIA_TODO') {
+        setBhDayCustomHours(shiftH);
+      } else if (bhDayPeriodMode === 'MEIO_PERIODO') {
+        setBhDayCustomHours(Math.round((shiftH / 2) * 100) / 100);
+      }
+      applyTimeScenarioPreset(timeScenario, parsed.plannedStart, parsed.plannedEnd, shiftH);
     }
   };
 
   const applyTimeScenarioPreset = (
     scenario: TimeTrackingSubType,
     baseStart = plannedStart,
-    baseEnd = plannedEnd
+    baseEnd = plannedEnd,
+    empShiftH = selectedEmpFullShiftHours
   ) => {
     setTimeScenario(scenario);
     const addMins = (hhmm: string, delta: number) => {
@@ -187,11 +205,17 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
       setActualStart(baseStart);
       setActualEnd(addMins(baseEnd, -120));
       if (scenario === 'SAIU_MAIS_CEDO_DECLARACAO') setDeclDelivered(true);
+    } else if (scenario === 'FOLGA_BH') {
+      setBhDayPeriodMode('DIA_TODO');
+      setBhDayCustomHours(empShiftH);
     }
   };
 
   // Cálculo automático da diferença entre horário previsto e realizado
   const calculatedFormDiffHours = useMemo(() => {
+    if (timeScenario === 'FOLGA_BH') {
+      return Math.max(0.5, Number(bhDayCustomHours) || selectedEmpFullShiftHours);
+    }
     if (timeScenario === 'FICOU_MAIS_TARDE') {
       return computeHoursDiffBetweenTimes(plannedEnd, actualEnd);
     }
@@ -208,7 +232,15 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
       return computeHoursDiffBetweenTimes(actualEnd, plannedEnd);
     }
     return 0;
-  }, [timeScenario, plannedStart, plannedEnd, actualStart, actualEnd]);
+  }, [
+    timeScenario,
+    plannedStart,
+    plannedEnd,
+    actualStart,
+    actualEnd,
+    bhDayCustomHours,
+    selectedEmpFullShiftHours,
+  ]);
 
   const handleSaveTimeControlRecord = () => {
     if (!selectedTimeEmp || !onApplyLeaveOrOccurrence) return;
@@ -218,8 +250,20 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
     let bhDelta = 0;
     let aboned = 0;
     let labelPrefix = '';
+    let scheduleStatusToApply: 'BH' | undefined = undefined;
 
-    if (timeScenario === 'FICOU_MAIS_TARDE') {
+    if (timeScenario === 'FOLGA_BH') {
+      recordType = 'BANCO_HORAS';
+      bhDelta = -duration;
+      scheduleStatusToApply = 'BH';
+      const periodDesc =
+        bhDayPeriodMode === 'DIA_TODO'
+          ? 'Banco do Dia / Não veio (Dia Todo)'
+          : bhDayPeriodMode === 'MEIO_PERIODO'
+          ? 'Banco do Dia (Meio Período)'
+          : 'Banco do Dia (Horas Personalizadas)';
+      labelPrefix = `${periodDesc} — Desconto de -${formatDecimalHoursPtBr(duration)} no BH`;
+    } else if (timeScenario === 'FICOU_MAIS_TARDE') {
       recordType = 'HORA_EXTRA';
       bhDelta = duration;
       labelPrefix = `Ficou até mais tarde (+${formatDecimalHoursPtBr(duration)})`;
@@ -243,7 +287,10 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
       labelPrefix = `Saiu mais cedo sem declaração (-${formatDecimalHoursPtBr(duration)} no BH)`;
     }
 
-    const scheduleWindow = `Previsto: ${plannedStart} às ${plannedEnd} · Realizado: ${actualStart} às ${actualEnd}`;
+    const scheduleWindow =
+      timeScenario === 'FOLGA_BH'
+        ? `Marca BH na escala · Turno previsto: ${plannedStart} às ${plannedEnd}`
+        : `Previsto: ${plannedStart} às ${plannedEnd} · Realizado: ${actualStart} às ${actualEnd}`;
     const declText =
       recordType === 'DECLARACAO_HORAS'
         ? declDelivered
@@ -264,8 +311,8 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
       reason: finalReason,
       plannedStartTime: plannedStart,
       plannedEndTime: plannedEnd,
-      actualStartTime: actualStart,
-      actualEndTime: actualEnd,
+      actualStartTime: timeScenario === 'FOLGA_BH' ? undefined : actualStart,
+      actualEndTime: timeScenario === 'FOLGA_BH' ? undefined : actualEnd,
       hoursDuration: bhDelta !== 0 ? bhDelta : aboned,
       abonedHours: aboned > 0 ? aboned : undefined,
       declarationDelivered: recordType === 'DECLARACAO_HORAS' ? declDelivered : undefined,
@@ -275,12 +322,17 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
     onApplyLeaveOrOccurrence({
       employeeId: selectedTimeEmp.id,
       record: newRecord,
+      scheduleStatusToApply,
       hourBankDelta: bhDelta,
     });
 
     setTimeReason('');
     setFeedbackMsg(
-      `Horário de ${selectedTimeEmp.name} registrado com sucesso (${scheduleWindow})!`
+      timeScenario === 'FOLGA_BH'
+        ? `Banco do Dia (BH) de ${selectedTimeEmp.name} registrado na escala e descontado (-${formatDecimalHoursPtBr(
+            duration
+          )}) do saldo!`
+        : `Horário de ${selectedTimeEmp.name} registrado com sucesso (${scheduleWindow})!`
     );
     setTimeout(() => setFeedbackMsg(null), 5000);
   };
@@ -891,7 +943,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
               <label className="block text-xs font-bold text-slate-700 mb-2">
                 3. O que aconteceu com o horário deste colaborador?
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                 <button
                   type="button"
                   onClick={() => applyTimeScenarioPreset('FICOU_MAIS_TARDE')}
@@ -985,95 +1037,246 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                     Desconta as horas não trabalhadas do BH
                   </span>
                 </button>
-              </div>
-            </div>
 
-            {/* Horário Previsto vs Realizado */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center bg-white p-3.5 rounded-xl border border-slate-200">
-              <div className="lg:col-span-4 grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    Entrada Prevista
-                  </label>
-                  <input
-                    type="time"
-                    value={plannedStart}
-                    onChange={(e) => setPlannedStart(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-base font-bold text-slate-800 tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    Saída Prevista
-                  </label>
-                  <input
-                    type="time"
-                    value={plannedEnd}
-                    onChange={(e) => setPlannedEnd(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-base font-bold text-slate-800 tabular-nums"
-                  />
-                </div>
-              </div>
-
-              <div className="lg:col-span-4 grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-teal-800 mb-1">
-                    Entrada Realizada
-                  </label>
-                  <input
-                    type="time"
-                    value={actualStart}
-                    onChange={(e) => setActualStart(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border-2 border-teal-500 bg-teal-50/30 text-base font-extrabold text-slate-900 tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-teal-800 mb-1">
-                    Saída Realizada
-                  </label>
-                  <input
-                    type="time"
-                    value={actualEnd}
-                    onChange={(e) => setActualEnd(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border-2 border-teal-500 bg-teal-50/30 text-base font-extrabold text-slate-900 tabular-nums"
-                  />
-                </div>
-              </div>
-
-              {/* Resumo Automático do Cálculo */}
-              <div className="lg:col-span-4 p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">
-                    Cálculo Automático
-                  </span>
-                  <span className="text-xs font-bold text-slate-200 block mt-0.5">
-                    {timeScenario === 'FICOU_MAIS_TARDE'
-                      ? 'Crédito no Banco de Horas:'
-                      : timeScenario === 'ENTROU_MAIS_TARDE_DECLARACAO' ||
-                        timeScenario === 'SAIU_MAIS_CEDO_DECLARACAO'
-                      ? 'Horas Abonadas c/ Declaração:'
-                      : 'Desconto no Banco de Horas:'}
-                  </span>
-                </div>
-                <span
-                  className={`text-lg font-extrabold tabular-nums px-2.5 py-1 rounded-lg ${
-                    timeScenario === 'FICOU_MAIS_TARDE'
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : timeScenario === 'ENTROU_MAIS_TARDE_DECLARACAO' ||
-                        timeScenario === 'SAIU_MAIS_CEDO_DECLARACAO'
-                      ? 'bg-sky-500/20 text-sky-300'
-                      : 'bg-amber-500/20 text-amber-300'
+                <button
+                  type="button"
+                  onClick={() => applyTimeScenarioPreset('FOLGA_BH')}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    timeScenario === 'FOLGA_BH'
+                      ? 'bg-violet-700 text-white border-violet-800 shadow-sm ring-2 ring-violet-300'
+                      : 'bg-violet-50/70 text-violet-950 border-violet-200 hover:border-violet-400'
                   }`}
                 >
-                  {timeScenario === 'FICOU_MAIS_TARDE'
-                    ? `+${formatDecimalHoursPtBr(Math.max(0.25, calculatedFormDiffHours))}`
-                    : timeScenario === 'ENTROU_MAIS_TARDE_DECLARACAO' ||
-                      timeScenario === 'SAIU_MAIS_CEDO_DECLARACAO'
-                    ? `${formatDecimalHoursPtBr(Math.max(0.25, calculatedFormDiffHours))} (0h BH)`
-                    : `-${formatDecimalHoursPtBr(Math.max(0.25, calculatedFormDiffHours))}`}
-                </span>
+                  <span className="text-xs font-extrabold block">
+                    Banco do Dia / Não Veio (Folga BH)
+                  </span>
+                  <span
+                    className={`text-[11px] mt-0.5 block ${
+                      timeScenario === 'FOLGA_BH'
+                        ? 'text-violet-100'
+                        : 'text-violet-700'
+                    }`}
+                  >
+                    Dia todo ou Meio período · Marca BH na escala
+                  </span>
+                </button>
               </div>
             </div>
+
+            {/* Quando selecionado Banco do Dia / Não Veio (Folga BH) vs Horário Previsto/Realizado */}
+            {timeScenario === 'FOLGA_BH' ? (
+              <div className="p-4 rounded-xl bg-white border-2 border-violet-300 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-extrabold text-violet-900 block">
+                      Opções do Banco do Dia (Marca BH em roxo na escala e desconta do saldo)
+                    </span>
+                    <span className="text-[11px] text-slate-600 block">
+                      Se havia falta registrada neste dia, o sistema retira a falta automaticamente.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+                  <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBhDayPeriodMode('DIA_TODO');
+                        setBhDayCustomHours(selectedEmpFullShiftHours);
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        bhDayPeriodMode === 'DIA_TODO'
+                          ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
+                          : 'bg-violet-50/60 text-slate-800 border-violet-200 hover:bg-violet-100'
+                      }`}
+                    >
+                      <span className="text-xs font-bold block">
+                        Dia Todo (-{formatDecimalHoursPtBr(selectedEmpFullShiftHours)})
+                      </span>
+                      <span
+                        className={`text-[10px] block mt-0.5 ${
+                          bhDayPeriodMode === 'DIA_TODO' ? 'text-violet-100' : 'text-slate-500'
+                        }`}
+                      >
+                        Não veio no plantão inteiro
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBhDayPeriodMode('MEIO_PERIODO');
+                        setBhDayCustomHours(
+                          Math.round((selectedEmpFullShiftHours / 2) * 100) / 100
+                        );
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        bhDayPeriodMode === 'MEIO_PERIODO'
+                          ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
+                          : 'bg-violet-50/60 text-slate-800 border-violet-200 hover:bg-violet-100'
+                      }`}
+                    >
+                      <span className="text-xs font-bold block">
+                        Meio Período (-{formatDecimalHoursPtBr(selectedEmpFullShiftHours / 2)})
+                      </span>
+                      <span
+                        className={`text-[10px] block mt-0.5 ${
+                          bhDayPeriodMode === 'MEIO_PERIODO' ? 'text-violet-100' : 'text-slate-500'
+                        }`}
+                      >
+                        Manhã ou Tarde (metade)
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setBhDayPeriodMode('PERSONALIZADO')}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        bhDayPeriodMode === 'PERSONALIZADO'
+                          ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
+                          : 'bg-violet-50/60 text-slate-800 border-violet-200 hover:bg-violet-100'
+                      }`}
+                    >
+                      <span className="text-xs font-bold block">Personalizado</span>
+                      <span
+                        className={`text-[10px] block mt-0.5 ${
+                          bhDayPeriodMode === 'PERSONALIZADO' ? 'text-violet-100' : 'text-slate-500'
+                        }`}
+                      >
+                        Escolher qtd. de horas
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="lg:col-span-2">
+                    <label className="block text-[11px] font-bold text-violet-900 mb-1">
+                      Horas a descontar
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0.5"
+                      max="24"
+                      value={bhDayCustomHours}
+                      onChange={(e) => {
+                        setBhDayPeriodMode('PERSONALIZADO');
+                        setBhDayCustomHours(Math.max(0.5, Number(e.target.value) || 1));
+                      }}
+                      className="w-full px-3 py-2 rounded-lg border-2 border-violet-400 bg-violet-50/30 text-base font-extrabold text-violet-950 tabular-nums"
+                    />
+                  </div>
+
+                  <div className="lg:col-span-4 p-3 rounded-xl bg-violet-950 text-white flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] uppercase tracking-wider text-violet-300 font-bold block">
+                        Marca BH na Escala
+                      </span>
+                      <span className="text-xs font-bold text-white block mt-0.5">
+                        Novo Saldo:{' '}
+                        {formatHoursDisplay(
+                          Math.round(
+                            (selectedTimeEmp.hourBankBalance -
+                              Math.max(0.5, calculatedFormDiffHours)) *
+                              100
+                          ) / 100
+                        )}
+                      </span>
+                    </div>
+                    <span className="text-lg font-extrabold tabular-nums px-2.5 py-1 rounded-lg bg-violet-500/30 text-violet-200">
+                      -{formatDecimalHoursPtBr(Math.max(0.5, calculatedFormDiffHours))}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* Horário Previsto vs Realizado */
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center bg-white p-3.5 rounded-xl border border-slate-200">
+                <div className="lg:col-span-4 grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                      Entrada Prevista
+                    </label>
+                    <input
+                      type="time"
+                      value={plannedStart}
+                      onChange={(e) => setPlannedStart(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-base font-bold text-slate-800 tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                      Saída Prevista
+                    </label>
+                    <input
+                      type="time"
+                      value={plannedEnd}
+                      onChange={(e) => setPlannedEnd(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-base font-bold text-slate-800 tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="lg:col-span-4 grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-teal-800 mb-1">
+                      Entrada Realizada
+                    </label>
+                    <input
+                      type="time"
+                      value={actualStart}
+                      onChange={(e) => setActualStart(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border-2 border-teal-500 bg-teal-50/30 text-base font-extrabold text-slate-900 tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-teal-800 mb-1">
+                      Saída Realizada
+                    </label>
+                    <input
+                      type="time"
+                      value={actualEnd}
+                      onChange={(e) => setActualEnd(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border-2 border-teal-500 bg-teal-50/30 text-base font-extrabold text-slate-900 tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                {/* Resumo Automático do Cálculo */}
+                <div className="lg:col-span-4 p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">
+                      Cálculo Automático
+                    </span>
+                    <span className="text-xs font-bold text-slate-200 block mt-0.5">
+                      {timeScenario === 'FICOU_MAIS_TARDE'
+                        ? 'Crédito no Banco de Horas:'
+                        : timeScenario === 'ENTROU_MAIS_TARDE_DECLARACAO' ||
+                          timeScenario === 'SAIU_MAIS_CEDO_DECLARACAO'
+                        ? 'Horas Abonadas c/ Declaração:'
+                        : 'Desconto no Banco de Horas:'}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-lg font-extrabold tabular-nums px-2.5 py-1 rounded-lg ${
+                      timeScenario === 'FICOU_MAIS_TARDE'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : timeScenario === 'ENTROU_MAIS_TARDE_DECLARACAO' ||
+                          timeScenario === 'SAIU_MAIS_CEDO_DECLARACAO'
+                        ? 'bg-sky-500/20 text-sky-300'
+                        : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {timeScenario === 'FICOU_MAIS_TARDE'
+                      ? `+${formatDecimalHoursPtBr(Math.max(0.25, calculatedFormDiffHours))}`
+                      : timeScenario === 'ENTROU_MAIS_TARDE_DECLARACAO' ||
+                        timeScenario === 'SAIU_MAIS_CEDO_DECLARACAO'
+                      ? `${formatDecimalHoursPtBr(Math.max(0.25, calculatedFormDiffHours))} (0h BH)`
+                      : `-${formatDecimalHoursPtBr(Math.max(0.25, calculatedFormDiffHours))}`}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Controle de Entrega da Declaração + Observação */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
@@ -1130,6 +1333,8 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                   placeholder={
                     timeScenario === 'FICOU_MAIS_TARDE'
                       ? 'Ex: Cobriu atraso de colega / movimento intenso na farmácia...'
+                      : timeScenario === 'FOLGA_BH'
+                      ? 'Ex: Não veio no dia — Folga concedida por Banco de Horas (BH)...'
                       : 'Ex: Consulta médica / exames laboratoriais pela manhã...'
                   }
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
@@ -1140,10 +1345,18 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveTimeControlRecord}
-                  className="w-full px-4 py-3 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs md:text-sm font-bold shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className={`w-full px-4 py-3 rounded-xl text-white text-xs md:text-sm font-bold shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2 ${
+                    timeScenario === 'FOLGA_BH'
+                      ? 'bg-violet-600 hover:bg-violet-700'
+                      : 'bg-[#0d9488] hover:bg-teal-700'
+                  }`}
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Registrar Horário</span>
+                  <span>
+                    {timeScenario === 'FOLGA_BH'
+                      ? 'Marcar BH do Dia'
+                      : 'Registrar Horário'}
+                  </span>
                 </button>
               </div>
             </div>

@@ -12,8 +12,13 @@ import {
 } from '../types';
 import {
   calculateLeaveAndNextShift,
+  expandIsoDateRange,
   formatDateWithWeekdayPtBr,
+  formatDecimalHoursPtBr,
   formatIsoDate,
+  getEmployeeShiftDurationHours,
+  getYearMonthKey,
+  parseIsoDateParts,
 } from '../services/storageService';
 import {
   Calendar,
@@ -48,7 +53,8 @@ interface EmployeeModalProps {
   onRegisterAbsenceOrLeave: (
     employeeId: string,
     record: AbsenceRecord,
-    statusToApply: 'F' | 'FA' | 'AT' | 'FE'
+    statusToApply: 'F' | 'FA' | 'AT' | 'FE' | 'BH',
+    hourBankDelta?: number
   ) => void;
 }
 
@@ -74,7 +80,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   );
 
   const [activeSubModal, setActiveSubModal] = useState<
-    'NONE' | 'FOLGA' | 'FALTA' | 'ATESTADO' | 'FERIAS' | 'PREVIEW_ANEXO'
+    'NONE' | 'FOLGA' | 'FALTA' | 'ATESTADO' | 'FERIAS' | 'BH' | 'PREVIEW_ANEXO'
   >('NONE');
 
   // Dados cadastrais editáveis (sem valores de exemplo pré-preenchidos para novos cadastros)
@@ -110,6 +116,16 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   const [folgaDays, setFolgaDays] = useState<number>(1);
   const [folgaReason, setFolgaReason] = useState('');
 
+  // Estado para Marcar BH (Banco de Horas do Dia / Meio Período / Personalizado)
+  const fullShiftHours = employee ? getEmployeeShiftDurationHours(employee) : 12;
+  const [bhDate, setBhDate] = useState(todayIso);
+  const [bhDays, setBhDays] = useState<number>(1);
+  const [bhPeriodMode, setBhPeriodMode] = useState<'DIA_TODO' | 'MEIO_PERIODO' | 'PERSONALIZADO'>(
+    'DIA_TODO'
+  );
+  const [bhHoursPerDay, setBhHoursPerDay] = useState<number>(fullShiftHours);
+  const [bhReason, setBhReason] = useState('');
+
   // Estado para Registrar Falta
   const [faltaDate, setFaltaDate] = useState(todayIso);
   const [faltaShift, setFaltaShift] = useState<'Diurno' | 'Noturno'>(
@@ -119,7 +135,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 
   // Estado para Anexar Atestado Médico
   const [atestadoStartDate, setAtestadoStartDate] = useState(todayIso);
-  const [atestadoDays, setAtestadoDays] = useState<number>(3);
+  const [atestadoDays, setAtestadoDays] = useState<number>(1);
   const [atestadoCid, setAtestadoCid] = useState('');
   const [atestadoReason, setAtestadoReason] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
@@ -136,6 +152,27 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   // Estado para visualização de anexo salvo
   const [previewRecord, setPreviewRecord] = useState<AbsenceRecord | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+
+  // Verifica se o colaborador possui Falta (FA) na escala ou no histórico nas datas selecionadas
+  const getCoveredFaltaDates = (startIso: string, countDays: number): string[] => {
+    if (!employee) return [];
+    const targetDates = expandIsoDateRange(startIso, countDays);
+    const faltaSet = new Set<string>();
+    (employee.history || []).forEach((rec) => {
+      if (rec.type === 'FALTA') {
+        expandIsoDateRange(rec.startDate, rec.daysCount || 1).forEach((d) => faltaSet.add(d));
+      }
+    });
+    targetDates.forEach((iso) => {
+      const { year, monthIndex0, day } = parseIsoDateParts(iso);
+      const ymKey = getYearMonthKey(year, monthIndex0);
+      const cell = state.schedules[ymKey]?.[employee.id]?.[day];
+      if (cell?.status === 'FA') {
+        faltaSet.add(iso);
+      }
+    });
+    return targetDates.filter((d) => faltaSet.has(d));
+  };
 
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -322,11 +359,67 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
     setTimeout(() => setFeedbackMsg(null), 3500);
   };
 
+  const handleConfirmBh = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!employee) return;
+
+    const days = Math.max(1, Math.min(30, Number(bhDays) || 1));
+    const hoursPerDay = Math.max(0.5, Number(bhHoursPerDay) || fullShiftHours);
+    const totalDeduct = Math.round(days * hoursPerDay * 100) / 100;
+    const replacedFaltas = getCoveredFaltaDates(bhDate, days);
+    const calc = calculateLeaveAndNextShift(employee, state.schedules, bhDate, days);
+
+    const periodLabel =
+      bhPeriodMode === 'DIA_TODO'
+        ? `Dia Todo (${formatDecimalHoursPtBr(hoursPerDay)}/dia)`
+        : bhPeriodMode === 'MEIO_PERIODO'
+        ? `Meio Período (${formatDecimalHoursPtBr(hoursPerDay)}/dia)`
+        : `Período Personalizado (${formatDecimalHoursPtBr(hoursPerDay)}/dia)`;
+
+    const newRec: AbsenceRecord = {
+      id: `bh-prontuario-${Date.now()}`,
+      employeeId: employee.id,
+      type: 'BANCO_HORAS',
+      startDate: calc.startDateIso,
+      endDate: calc.endDateIso,
+      nextShiftDate: calc.nextShiftDateIso,
+      daysCount: days,
+      hoursDuration: totalDeduct,
+      timeTrackingSubType: 'FOLGA_BH',
+      shift: employee.defaultShift,
+      reason:
+        bhReason.trim() ||
+        `Banco de Horas (BH — ${periodLabel}) · Desconto de -${formatDecimalHoursPtBr(
+          totalDeduct
+        )} do Banco de Horas · Próximo plantão: ${calc.nextShiftDateFormatted}${
+          replacedFaltas.length > 0 ? ' · Falta anterior retirada automaticamente' : ''
+        }`,
+      createdAt: new Date().toISOString(),
+    };
+
+    onRegisterAbsenceOrLeave(employee.id, newRec, 'BH', -totalDeduct);
+    setHourBankBalance((prevBal) => Math.round((prevBal - totalDeduct) * 100) / 100);
+    setActiveSubModal('NONE');
+    setBhReason('');
+    setBhDays(1);
+    setFeedbackMsg(
+      replacedFaltas.length > 0
+        ? `Falta retirada e convertida em Banco de Horas (BH)! Descontado -${formatDecimalHoursPtBr(
+            totalDeduct
+          )} do saldo.`
+        : `Banco de Horas (BH) marcado na escala! Descontado -${formatDecimalHoursPtBr(
+            totalDeduct
+          )} do saldo.`
+    );
+    setTimeout(() => setFeedbackMsg(null), 5000);
+  };
+
   const handleConfirmAtestado = (e: React.FormEvent) => {
     e.preventDefault();
     if (!employee) return;
 
     const days = Math.max(1, Math.min(120, Number(atestadoDays) || 1));
+    const replacedFaltas = getCoveredFaltaDates(atestadoStartDate, days);
     const calc = calculateLeaveAndNextShift(
       employee,
       state.schedules,
@@ -350,7 +443,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
           calc.endDateFormatted
         } · Próximo plantão: ${calc.nextShiftDateFormatted})${
           atestadoCid ? ` · CID ${atestadoCid}` : ''
-        }`,
+        }${replacedFaltas.length > 0 ? ' · Falta anterior retirada e abonada por atestado' : ''}`,
       attachmentName: attachmentName || undefined,
       attachmentBase64: attachmentBase64 || undefined,
       attachmentMimeType: attachmentMimeType || undefined,
@@ -364,7 +457,9 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
     setAttachmentName('');
     setAttachmentBase64('');
     setFeedbackMsg(
-      `Atestado salvo! Acaba em ${calc.endDateFormatted} e o próximo plantão será em ${calc.nextShiftDateFormatted}.`
+      replacedFaltas.length > 0
+        ? `Falta retirada automaticamente e salva como Atestado Médico (AT)! Acaba em ${calc.endDateFormatted} e o próximo plantão será em ${calc.nextShiftDateFormatted}.`
+        : `Atestado salvo! Acaba em ${calc.endDateFormatted} e o próximo plantão será em ${calc.nextShiftDateFormatted}.`
     );
     setTimeout(() => setFeedbackMsg(null), 5000);
   };
@@ -449,43 +544,319 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                   Lançamento Rápido na Escala (Reflete Imediatamente)
                 </h3>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
                 <button
                   type="button"
                   onClick={() => setActiveSubModal('FOLGA')}
-                  className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
-                  <Calendar className="w-4 h-4" />
+                  <Calendar className="w-4 h-4 shrink-0" />
                   <span>Marcar Folga</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setActiveSubModal('FALTA')}
-                  className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  onClick={() => {
+                    setBhPeriodMode('DIA_TODO');
+                    setBhHoursPerDay(fullShiftHours);
+                    setActiveSubModal('BH');
+                  }}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
                 >
-                  <UserX className="w-4 h-4" />
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <span>Marcar BH</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveSubModal('FALTA')}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <UserX className="w-4 h-4 shrink-0" />
                   <span>Registrar Falta</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveSubModal('ATESTADO')}
-                  className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
-                  <FileWarning className="w-4 h-4" />
-                  <span>Anexar Atestado Médico</span>
+                  <FileWarning className="w-4 h-4 shrink-0" />
+                  <span>Anexar Atestado</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveSubModal('FERIAS')}
-                  className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
-                  <Plane className="w-4 h-4" />
+                  <Plane className="w-4 h-4 shrink-0" />
                   <span>Programar Férias</span>
                 </button>
               </div>
+
+              {/* Sub-formulário Roxo de Marcar BH (Banco de Horas do Dia / Meio Período / Personalizado) */}
+              {activeSubModal === 'BH' && (
+                <form
+                  onSubmit={handleConfirmBh}
+                  className="mt-3 p-4 rounded-xl bg-white border-2 border-violet-300 space-y-3.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="text-xs font-bold text-violet-900 flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-violet-600" />
+                        <span>
+                          Marcar Folga por Banco de Horas (Marca BH na Escala e Desconta do Saldo)
+                        </span>
+                      </h4>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Escolha o dia e se o colaborador tirou o dia todo, meio período ou horas
+                        específicas pelo Banco de Horas.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSubModal('NONE')}
+                      className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+
+                  {/* Aviso se havia falta registrada nesta data */}
+                  {(() => {
+                    const coveredFaltas = getCoveredFaltaDates(bhDate, bhDays);
+                    if (coveredFaltas.length === 0) return null;
+                    return (
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-semibold flex items-center gap-2">
+                        <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                          Falta detectada em{' '}
+                          <strong>
+                            {coveredFaltas.map((d) => formatDateWithWeekdayPtBr(d)).join(', ')}
+                          </strong>
+                          ! Ao confirmar, o sistema vai retirar a Falta automaticamente e salvar o
+                          dia como Banco de Horas (BH).
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Data do Banco de Horas (BH)
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={bhDate}
+                        onChange={(e) => setBhDate(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Quantidade de Dias
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={1}
+                          max={30}
+                          required
+                          value={bhDays}
+                          onChange={(e) =>
+                            setBhDays(Math.max(1, Number(e.target.value) || 1))
+                          }
+                          className="w-24 px-3 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900 tabular-nums"
+                        />
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3].map((dNum) => (
+                            <button
+                              key={dNum}
+                              type="button"
+                              onClick={() => setBhDays(dNum)}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                                bhDays === dNum
+                                  ? 'bg-violet-600 text-white border-violet-700'
+                                  : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              {dNum}d
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Escolha: Dia Todo, Meio Período ou Horas Personalizadas */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Período do Banco de Horas
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBhPeriodMode('DIA_TODO');
+                          setBhHoursPerDay(fullShiftHours);
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          bhPeriodMode === 'DIA_TODO'
+                            ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
+                            : 'bg-violet-50/50 text-slate-800 border-violet-200 hover:bg-violet-50'
+                        }`}
+                      >
+                        <span className="text-xs font-bold block">
+                          Dia Todo (-{formatDecimalHoursPtBr(fullShiftHours)})
+                        </span>
+                        <span
+                          className={`text-[11px] block mt-0.5 ${
+                            bhPeriodMode === 'DIA_TODO' ? 'text-violet-100' : 'text-slate-500'
+                          }`}
+                        >
+                          Não veio no dia · Desconta plantão completo
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBhPeriodMode('MEIO_PERIODO');
+                          setBhHoursPerDay(Math.round((fullShiftHours / 2) * 100) / 100);
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          bhPeriodMode === 'MEIO_PERIODO'
+                            ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
+                            : 'bg-violet-50/50 text-slate-800 border-violet-200 hover:bg-violet-50'
+                        }`}
+                      >
+                        <span className="text-xs font-bold block">
+                          Meio Período (-{formatDecimalHoursPtBr(fullShiftHours / 2)})
+                        </span>
+                        <span
+                          className={`text-[11px] block mt-0.5 ${
+                            bhPeriodMode === 'MEIO_PERIODO' ? 'text-violet-100' : 'text-slate-500'
+                          }`}
+                        >
+                          Manhã ou Tarde · Desconta metade do plantão
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBhPeriodMode('PERSONALIZADO');
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          bhPeriodMode === 'PERSONALIZADO'
+                            ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
+                            : 'bg-violet-50/50 text-slate-800 border-violet-200 hover:bg-violet-50'
+                        }`}
+                      >
+                        <span className="text-xs font-bold block">Horas Personalizadas</span>
+                        <span
+                          className={`text-[11px] block mt-0.5 ${
+                            bhPeriodMode === 'PERSONALIZADO' ? 'text-violet-100' : 'text-slate-500'
+                          }`}
+                        >
+                          Digite exatamente quantas horas descontar
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Horas a descontar + Resumo do Saldo de BH */}
+                  {(() => {
+                    const totalDeduct =
+                      Math.round(
+                        Math.max(1, bhDays) * Math.max(0.5, Number(bhHoursPerDay) || 0) * 100
+                      ) / 100;
+                    const projectedBal =
+                      Math.round((hourBankBalance - totalDeduct) * 100) / 100;
+                    return (
+                      <div className="p-3.5 rounded-xl bg-violet-50/80 border border-violet-200 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                        <div>
+                          <label className="block text-[11px] font-bold text-violet-900 mb-1">
+                            Horas descontadas por dia
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="0.5"
+                              max="24"
+                              value={bhHoursPerDay}
+                              onChange={(e) => {
+                                setBhPeriodMode('PERSONALIZADO');
+                                setBhHoursPerDay(Math.max(0.5, Number(e.target.value) || 1));
+                              }}
+                              className="w-24 px-3 py-1.5 rounded-lg border border-violet-300 bg-white text-base font-bold text-violet-950 tabular-nums"
+                            />
+                            <span className="text-xs font-bold text-violet-800">horas/dia</span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <span className="text-[11px] font-bold text-violet-900 block">
+                            Desconto Total no Banco:
+                          </span>
+                          <span className="text-sm font-extrabold text-rose-600 tabular-nums">
+                            -{formatDecimalHoursPtBr(totalDeduct)}
+                          </span>
+                        </div>
+
+                        <div>
+                          <span className="text-[11px] font-bold text-violet-900 block">
+                            Saldo do Colaborador:
+                          </span>
+                          <div className="flex items-center gap-1.5 text-xs font-bold tabular-nums">
+                            <span className="text-slate-600">
+                              {hourBankBalance >= 0
+                                ? `+${formatDecimalHoursPtBr(hourBankBalance)}`
+                                : formatDecimalHoursPtBr(hourBankBalance)}
+                            </span>
+                            <span className="text-slate-400">→</span>
+                            <span
+                              className={
+                                projectedBal >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                              }
+                            >
+                              {projectedBal >= 0
+                                ? `+${formatDecimalHoursPtBr(projectedBal)}`
+                                : formatDecimalHoursPtBr(projectedBal)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Observação / Motivo do BH (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={bhReason}
+                      onChange={(e) => setBhReason(e.target.value)}
+                      placeholder="Ex: Folga abonada por Banco de Horas (não veio no dia / meio período)..."
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                    />
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      className="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+                    >
+                      Confirmar BH na Escala e Descontar Horas
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {/* Sub-formulário de Marcar Folga */}
               {activeSubModal === 'FOLGA' && (
@@ -735,6 +1106,25 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                       />
                     </div>
                   </div>
+
+                  {/* Aviso se havia falta registrada nesta data que será substituída pelo Atestado */}
+                  {(() => {
+                    const coveredFaltas = getCoveredFaltaDates(atestadoStartDate, atestadoDays);
+                    if (coveredFaltas.length === 0) return null;
+                    return (
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-semibold flex items-center gap-2">
+                        <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                          Falta registrada em{' '}
+                          <strong>
+                            {coveredFaltas.map((d) => formatDateWithWeekdayPtBr(d)).join(', ')}
+                          </strong>{' '}
+                          detectada! Ao salvar, o sistema vai retirar a Falta automaticamente e
+                          salvar o dia como Atestado Médico (AT).
+                        </span>
+                      </div>
+                    );
+                  })()}
 
                   {/* Resumo Automático: Que dia acaba e Qual é o Próximo Plantão */}
                   {employee && (() => {
@@ -1277,29 +1667,62 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                           <p className="text-xs text-slate-700">{rec.reason}</p>
                         </div>
 
-                        {rec.attachmentBase64 && (
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPreviewRecord(rec);
-                                setActiveSubModal('PREVIEW_ANEXO');
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-teal-600" />
-                              <span>Ver Atestado</span>
-                            </button>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {rec.type === 'FALTA' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAtestadoStartDate(rec.startDate);
+                                  setAtestadoDays(rec.daysCount || 1);
+                                  setActiveSubModal('ATESTADO');
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer shadow-xs"
+                              >
+                                <FileWarning className="w-3.5 h-3.5" />
+                                <span>Entregou Atestado (Retirar Falta)</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBhDate(rec.startDate);
+                                  setBhDays(rec.daysCount || 1);
+                                  setBhPeriodMode('DIA_TODO');
+                                  setBhHoursPerDay(fullShiftHours);
+                                  setActiveSubModal('BH');
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+                              >
+                                <Clock className="w-3.5 h-3.5" />
+                                <span>Converter em BH</span>
+                              </button>
+                            </>
+                          )}
 
-                            <a
-                              href={rec.attachmentBase64}
-                              download={rec.attachmentName || `atestado_${rec.startDate}.png`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </a>
-                          </div>
-                        )}
+                          {rec.attachmentBase64 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPreviewRecord(rec);
+                                  setActiveSubModal('PREVIEW_ANEXO');
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-teal-600" />
+                                <span>Ver Atestado</span>
+                              </button>
+
+                              <a
+                                href={rec.attachmentBase64}
+                                download={rec.attachmentName || `atestado_${rec.startDate}.png`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                              </a>
+                            </>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
