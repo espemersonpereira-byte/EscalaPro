@@ -12,6 +12,61 @@ export type ScheduleRegime = '12x36_ODD' | '12x36_EVEN' | '5x2' | '6x1';
 
 export type UnitShiftMode = 'DIURNO' | 'NOTURNO' | '24H';
 
+export type AccessRole = 'ADMINISTRADOR' | 'LIDER' | 'COLABORADOR';
+
+export const ACCESS_ROLE_LABELS: Record<AccessRole, string> = {
+  ADMINISTRADOR: 'Administrador Hospitalar (Acesso Total)',
+  LIDER: 'Líder / Supervisor de Setor (Setores Autorizados)',
+  COLABORADOR: 'Colaborador / Plantonista (Própria Escala e Prontuário)',
+};
+
+export interface TeamAccessMember {
+  id: string;
+  name: string;
+  email: string;
+  accessRole: AccessRole;
+  allowedUnitIds: string[]; // Setores sob responsabilidade do Líder
+  linkedEmployeeId?: string; // Vínculo com o cadastro do Colaborador
+  active: boolean;
+  createdAt: string;
+}
+
+export interface AccessControlConfig {
+  activeViewRole: AccessRole;
+  activeLeaderUnitIds: string[];
+  activeCollaboratorEmployeeId?: string;
+  teamMembers: TeamAccessMember[];
+}
+
+export interface ScheduleAuditLogEntry {
+  id: string;
+  timestamp: string;
+  responsibleName: string;
+  responsibleRole: AccessRole;
+  actionType:
+    | 'EDICAO_CELULA'
+    | 'PERMUTA'
+    | 'ATESTADO'
+    | 'FALTA'
+    | 'FOLGA'
+    | 'BANCO_HORAS'
+    | 'HORA_EXTRA'
+    | 'DECLARACAO_HORAS'
+    | 'FERIAS'
+    | 'IMPORTACAO_ESCALA'
+    | 'GERACAO_AUTOMATICA'
+    | 'CADASTRO_COLABORADOR'
+    | 'CONFIGURACAO';
+  employeeId?: string;
+  employeeName?: string;
+  unitId?: string;
+  unitName?: string;
+  targetDate?: string;
+  previousStatus?: ShiftStatus;
+  newStatus?: ShiftStatus;
+  details: string;
+}
+
 export interface HospitalUnit {
   id: string;
   name: string;
@@ -39,6 +94,7 @@ export interface UserAccount {
   hospitalName?: string;
   sectorName?: string;
   role?: string;
+  accessRole?: AccessRole;
   units?: HospitalUnit[];
   createdAt: string;
 }
@@ -90,6 +146,8 @@ export interface AbsenceRecord {
   declarationDelivered?: boolean; // true = entregou declaração de horas, false = pendente
   hoursDuration?: number; // quantidade de horas do evento (mesmo quando abonado = 0 no BH)
   abonedHours?: number; // quantidade de horas abonadas via declaração de horas
+  registeredBy?: string; // Nome do responsável pelo lançamento
+  registeredByRole?: AccessRole; // Perfil do responsável pelo lançamento
   createdAt: string;
 }
 
@@ -124,6 +182,10 @@ export interface Employee {
   workHours: string; // ex: "07:00 às 19:00"
   regime: ScheduleRegime;
   hourBankBalance: number; // em horas, ex: +12 ou -6
+  phone?: string; // Telefone / WhatsApp do profissional
+  email?: string; // E-mail profissional / corporativo
+  admissionDate?: string; // Data de admissão (YYYY-MM-DD)
+  sectorNotes?: string; // Observações clínicas/operacionais do prontuário
   avatarBase64?: string;
   active: boolean;
   history: AbsenceRecord[];
@@ -144,6 +206,8 @@ export interface ScheduleCellData {
   actualEndTime?: string;
   declarationDelivered?: boolean;
   abonedHours?: number;
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 // Mapa: "YYYY-MM" -> employeeId -> dayNumber (1..31) -> ScheduleCellData
@@ -164,6 +228,8 @@ export interface EscalaProState {
   employees: Employee[];
   schedules: MonthlyScheduleMap;
   pushConfig: PushNotificationConfig;
+  accessControl?: AccessControlConfig;
+  auditLogs?: ScheduleAuditLogEntry[];
   lastUpdated: string;
 }
 

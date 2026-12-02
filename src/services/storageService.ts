@@ -1,11 +1,14 @@
 import {
   AbsenceRecord,
+  AccessControlConfig,
+  AccessRole,
   Employee,
   EscalaProState,
   HospitalUnit,
   LeaveCalculationSummary,
   LocalRegisteredAccount,
   MonthlyScheduleMap,
+  ScheduleAuditLogEntry,
   ScheduleCellData,
   ScheduleCycleSlot,
   SchedulePeriodViewMode,
@@ -934,12 +937,280 @@ export function deduplicateEscalaProState(state: EscalaProState): EscalaProState
     }
   }
 
+  const rawAccessControl = state.accessControl;
+  const normalizedAccessControl: AccessControlConfig = {
+    activeViewRole: rawAccessControl?.activeViewRole || 'ADMINISTRADOR',
+    activeLeaderUnitIds:
+      Array.isArray(rawAccessControl?.activeLeaderUnitIds) &&
+      rawAccessControl.activeLeaderUnitIds.length > 0
+        ? rawAccessControl.activeLeaderUnitIds
+            .map((id) => unitRedirectMap.get(id) || id)
+            .filter((id) => validUnitIds.has(id))
+        : dedupedUnits.slice(0, 1).map((u) => u.id),
+    activeCollaboratorEmployeeId:
+      rawAccessControl?.activeCollaboratorEmployeeId &&
+      validEmpIds.has(
+        empRedirectMap.get(rawAccessControl.activeCollaboratorEmployeeId) ||
+          rawAccessControl.activeCollaboratorEmployeeId
+      )
+        ? empRedirectMap.get(rawAccessControl.activeCollaboratorEmployeeId) ||
+          rawAccessControl.activeCollaboratorEmployeeId
+        : dedupedEmployees[0]?.id,
+    teamMembers: Array.isArray(rawAccessControl?.teamMembers)
+      ? rawAccessControl.teamMembers
+      : [],
+  };
+
   return {
     ...state,
     units: dedupedUnits,
     employees: dedupedEmployees,
     schedules: reapplyEmployeeHistoryToSchedules(dedupedEmployees, cleanedSchedules),
+    accessControl: normalizedAccessControl,
+    auditLogs: Array.isArray(state.auditLogs) ? state.auditLogs.slice(0, 300) : [],
   };
+}
+
+export interface EffectiveAccessContext {
+  role: AccessRole;
+  allowedUnitIds: string[];
+  linkedEmployeeId?: string;
+  actorName: string;
+  actorEmail: string;
+  isAdmin: boolean;
+  isLeader: boolean;
+  isReadOnlyCollaborator: boolean;
+  canEditUnit: (unitId?: string) => boolean;
+  canEditEmployee: (emp?: Employee | null) => boolean;
+  canManageSettings: boolean;
+}
+
+export function getEffectiveAccessContext(
+  state: EscalaProState,
+  currentUser?: UserAccount | null
+): EffectiveAccessContext {
+  const ac = state.accessControl;
+  const userEmail = String(currentUser?.email || '').trim().toLowerCase();
+
+  // Verifica se o e-mail logado está cadastrado em teamMembers com perfil específico
+  const matchedMember = (ac?.teamMembers || []).find(
+    (m) => m.active && m.email.trim().toLowerCase() === userEmail && userEmail.length > 0
+  );
+
+  const role: AccessRole =
+    ac?.activeViewRole || matchedMember?.accessRole || currentUser?.accessRole || 'ADMINISTRADOR';
+
+  const allUnitIds = state.units.map((u) => u.id);
+  const allowedUnitIds =
+    role === 'ADMINISTRADOR'
+      ? allUnitIds
+      : role === 'LIDER'
+      ? ac?.activeLeaderUnitIds && ac.activeLeaderUnitIds.length > 0
+        ? ac.activeLeaderUnitIds
+        : matchedMember?.allowedUnitIds && matchedMember.allowedUnitIds.length > 0
+        ? matchedMember.allowedUnitIds
+        : allUnitIds.slice(0, 1)
+      : allUnitIds;
+
+  const linkedEmployeeId =
+    role === 'COLABORADOR'
+      ? ac?.activeCollaboratorEmployeeId ||
+        matchedMember?.linkedEmployeeId ||
+        state.employees.find((e) => e.active)?.id
+      : undefined;
+
+  const linkedEmp = linkedEmployeeId
+    ? state.employees.find((e) => e.id === linkedEmployeeId)
+    : undefined;
+
+  const actorName =
+    role === 'COLABORADOR' && linkedEmp
+      ? linkedEmp.name
+      : state.manager.name || currentUser?.name || 'Gestor Responsável';
+
+  const canEditUnit = (unitId?: string): boolean => {
+    if (role === 'ADMINISTRADOR') return true;
+    if (role === 'COLABORADOR') return false;
+    if (!unitId) return allowedUnitIds.length > 0;
+    return allowedUnitIds.includes(unitId);
+  };
+
+  const canEditEmployee = (emp?: Employee | null): boolean => {
+    if (!emp) return false;
+    if (role === 'ADMINISTRADOR') return true;
+    if (role === 'COLABORADOR') return false;
+    return allowedUnitIds.includes(emp.unitId);
+  };
+
+  return {
+    role,
+    allowedUnitIds,
+    linkedEmployeeId,
+    actorName,
+    actorEmail: userEmail,
+    isAdmin: role === 'ADMINISTRADOR',
+    isLeader: role === 'LIDER',
+    isReadOnlyCollaborator: role === 'COLABORADOR',
+    canEditUnit,
+    canEditEmployee,
+    canManageSettings: role === 'ADMINISTRADOR',
+  };
+}
+
+export function appendAuditLog(
+  existingLogs: ScheduleAuditLogEntry[] | undefined,
+  entry: Omit<ScheduleAuditLogEntry, 'id' | 'timestamp'>
+): ScheduleAuditLogEntry[] {
+  const newLog: ScheduleAuditLogEntry = {
+    ...entry,
+    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: new Date().toISOString(),
+  };
+  return [newLog, ...(Array.isArray(existingLogs) ? existingLogs : [])].slice(0, 300);
+}
+
+export interface ScheduleConflictItem {
+  id: string;
+  type:
+    | 'DOBRA_12X36'
+    | 'INTERJORNADA_CURTA'
+    | 'CONFLITO_PERMUTA'
+    | 'EXCESSO_DIAS_CONSECUTIVOS';
+  severity: 'ALTA' | 'MEDIA';
+  employeeId: string;
+  employeeName: string;
+  unitId: string;
+  dateIso: string;
+  shortDateLabel: string;
+  description: string;
+}
+
+/**
+ * Detecta automaticamente conflitos de horário e sobreposições de plantão nos slots visíveis:
+ * 1. Regime 12x36 escalado em dois dias consecutivos sem as 36h de descanso regulamentar.
+ * 2. Interjornada < 11h (ex: Plantão Noturno seguido de Plantão Diurno no dia imediato).
+ * 3. Conflito de Permuta (TR) onde o colega substituto está de Atestado (AT), Falta (FA), Férias (FE) ou já escalado no mesmo turno.
+ * 4. Excesso de jornada (> 6 dias consecutivos trabalhados sem folga).
+ */
+export function detectScheduleConflicts(
+  employees: Employee[],
+  schedules: MonthlyScheduleMap,
+  slots: ScheduleCycleSlot[]
+): ScheduleConflictItem[] {
+  const conflicts: ScheduleConflictItem[] = [];
+  const activeEmps = employees.filter((e) => e.active);
+  const empById = new Map<string, Employee>(activeEmps.map((e) => [e.id, e]));
+
+  const getEffectiveCell = (emp: Employee, slot: ScheduleCycleSlot): ScheduleCellData => {
+    const saved = schedules[slot.ymKey]?.[emp.id]?.[slot.day];
+    if (saved) return saved;
+    return {
+      status: computeRegimeShiftForDay(emp, slot.year, slot.monthIndex0, slot.day),
+    };
+  };
+
+  const isWorkStatus = (st: ShiftStatus): boolean => st === 'D' || st === 'N' || st === 'TR';
+
+  for (const emp of activeEmps) {
+    let consecutiveWorkDays = 0;
+
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      const cell = getEffectiveCell(emp, slot);
+      const workingToday = isWorkStatus(cell.status);
+
+      if (workingToday) {
+        consecutiveWorkDays++;
+      } else {
+        consecutiveWorkDays = 0;
+      }
+
+      // 1. Excesso de dias consecutivos (> 6 dias sem folga)
+      if (consecutiveWorkDays === 7) {
+        conflicts.push({
+          id: `conf-seq-${emp.id}-${slot.isoDate}`,
+          type: 'EXCESSO_DIAS_CONSECUTIVOS',
+          severity: 'ALTA',
+          employeeId: emp.id,
+          employeeName: emp.name,
+          unitId: emp.unitId,
+          dateIso: slot.isoDate,
+          shortDateLabel: slot.shortDateLabel,
+          description: `${emp.name} acumula 7 ou mais dias consecutivos de plantão até ${slot.shortDateLabel} sem folga (risco legal 6x1 / fadiga).`,
+        });
+      }
+
+      // 2. Conflito de Permuta (TR) com colega indisponível ou em sobreposição
+      if (cell.status === 'TR' && cell.swapWithEmployeeId) {
+        const partner = empById.get(cell.swapWithEmployeeId);
+        if (partner) {
+          const partnerCell = getEffectiveCell(partner, slot);
+          if (
+            partnerCell.status === 'AT' ||
+            partnerCell.status === 'FA' ||
+            partnerCell.status === 'FE'
+          ) {
+            conflicts.push({
+              id: `conf-swap-abs-${emp.id}-${slot.isoDate}`,
+              type: 'CONFLITO_PERMUTA',
+              severity: 'ALTA',
+              employeeId: emp.id,
+              employeeName: emp.name,
+              unitId: emp.unitId,
+              dateIso: slot.isoDate,
+              shortDateLabel: slot.shortDateLabel,
+              description: `Permuta em ${slot.shortDateLabel} com ${partner.name}, porém o substituto está registrado como ${partnerCell.status} neste dia.`,
+            });
+          }
+        }
+      }
+
+      // Verificações entre o dia anterior e o dia atual
+      if (i > 0 && workingToday) {
+        const prevSlot = slots[i - 1];
+        const prevCell = getEffectiveCell(emp, prevSlot);
+        const workedYesterday = isWorkStatus(prevCell.status);
+
+        if (workedYesterday) {
+          const prevShiftIsNight =
+            prevCell.status === 'N' ||
+            (prevCell.status === 'TR' && emp.defaultShift === 'Noturno');
+          const currShiftIsDay =
+            cell.status === 'D' || (cell.status === 'TR' && emp.defaultShift === 'Diurno');
+
+          // Virada direta Noturno -> Diurno (interjornada zero / < 11h)
+          if (prevShiftIsNight && currShiftIsDay) {
+            conflicts.push({
+              id: `conf-inter-${emp.id}-${slot.isoDate}`,
+              type: 'INTERJORNADA_CURTA',
+              severity: 'ALTA',
+              employeeId: emp.id,
+              employeeName: emp.name,
+              unitId: emp.unitId,
+              dateIso: slot.isoDate,
+              shortDateLabel: slot.shortDateLabel,
+              description: `Sobreposição crítica em ${slot.shortDateLabel}: ${emp.name} sai do Plantão Noturno (${prevSlot.shortDateLabel}) e entra direto no Diurno sem interjornada mínima de 11h.`,
+            });
+          } else if (emp.regime === '12x36_ODD' || emp.regime === '12x36_EVEN') {
+            // Colaborador 12x36 trabalhando dois dias seguidos (dobra de plantão 12h + 12h)
+            conflicts.push({
+              id: `conf-12x36-${emp.id}-${slot.isoDate}`,
+              type: 'DOBRA_12X36',
+              severity: 'MEDIA',
+              employeeId: emp.id,
+              employeeName: emp.name,
+              unitId: emp.unitId,
+              dateIso: slot.isoDate,
+              shortDateLabel: slot.shortDateLabel,
+              description: `Plantão consecutivo em regime 12x36 (${prevSlot.shortDateLabel} e ${slot.shortDateLabel}) para ${emp.name} sem intervalo de 36h.`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return conflicts;
 }
 
 function generateSingleMonthScheduleInternal(

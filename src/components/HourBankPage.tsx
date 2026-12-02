@@ -1471,6 +1471,22 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                       )}
 
                       <p className="text-xs text-slate-600">{record.reason}</p>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 pt-0.5">
+                        <span>
+                          Responsável pelo lançamento:{' '}
+                          <strong className="text-slate-700">
+                            {record.registeredBy || state.manager.name || 'Gestor Responsável'}
+                          </strong>
+                        </span>
+                        {record.createdAt && (
+                          <>
+                            <span>·</span>
+                            <span className="tabular-nums">
+                              Registrado em {new Date(record.createdAt).toLocaleString('pt-BR')}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">

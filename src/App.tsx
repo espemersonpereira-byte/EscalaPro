@@ -6,6 +6,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AbsenceRecord,
+  AccessControlConfig,
+  AccessRole,
   Employee,
   EscalaProState,
   HospitalUnit,
@@ -20,6 +22,7 @@ import {
   MonthlyScheduleMap,
 } from './types';
 import {
+  appendAuditLog,
   applyAbsenceToSchedules,
   computeRegimeShiftForDay,
   createDemoEscalaProState,
@@ -27,6 +30,7 @@ import {
   expandIsoDateRange,
   formatIsoDate,
   generateAutomaticScheduleForMonth,
+  getEffectiveAccessContext,
   getYearMonthKey,
   parseIsoDateParts,
   reapplyEmployeeHistoryToSchedules,
@@ -57,6 +61,7 @@ import { EmployeeModal } from './components/EmployeeModal';
 import { QuickLeaveWizardModal } from './components/QuickLeaveWizardModal';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
+  Building2,
   CalendarDays,
   CheckCircle2,
   Clock,
@@ -68,6 +73,7 @@ import {
   LogOut,
   RefreshCw,
   Settings,
+  ShieldCheck,
   UserPlus,
   Users,
   WifiOff,
@@ -631,19 +637,84 @@ export default function App() {
     }));
   };
 
+  const accessContext = getEffectiveAccessContext(state, currentUser);
+
+  const verifyBackendPermission = (
+    action: 'VIEW' | 'EDIT_SCHEDULE' | 'EDIT_EMPLOYEE' | 'MANAGE_SETTINGS',
+    targetUnitId?: string
+  ) => {
+    fetch('/api/rbac/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        role: accessContext.role,
+        allowedUnitIds: accessContext.allowedUnitIds,
+        targetUnitId,
+        action,
+      }),
+    }).catch(() => {});
+  };
+
+  const notifyPermissionDenied = (msg: string) => {
+    setSyncNoticeMsg(msg);
+    setTimeout(() => setSyncNoticeMsg(null), 5000);
+  };
+
+  const handleUpdateAccessControl = (updates: Partial<AccessControlConfig>) => {
+    commitUserMutation((prev) => {
+      const currentAc = prev.accessControl || {
+        activeViewRole: 'ADMINISTRADOR',
+        activeLeaderUnitIds: prev.units.slice(0, 1).map((u) => u.id),
+        activeCollaboratorEmployeeId: prev.employees.find((e) => e.active)?.id,
+        teamMembers: [],
+      };
+      const nextAc: AccessControlConfig = {
+        ...currentAc,
+        ...updates,
+      };
+      return {
+        ...prev,
+        accessControl: nextAc,
+        lastUpdated: new Date().toISOString(),
+      };
+    });
+  };
+
   // Geração automática de escala mensal
   const handleGenerateAutoSchedule = (year: number, monthIndex0: number) => {
+    if (accessContext.isReadOnlyCollaborator) {
+      verifyBackendPermission('EDIT_SCHEDULE');
+      notifyPermissionDenied(
+        'Acesso restrito: O perfil COLABORADOR possui permissão apenas para consulta da própria escala e ocorrências.'
+      );
+      return;
+    }
+    verifyBackendPermission('EDIT_SCHEDULE');
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
+      const targetEmps =
+        ctx.role === 'LIDER'
+          ? prev.employees.filter((e) => ctx.allowedUnitIds.includes(e.unitId))
+          : prev.employees;
       const updatedSchedules = generateAutomaticScheduleForMonth(
-        prev.employees,
+        targetEmps,
         prev.schedules,
         year,
         monthIndex0,
         true
       );
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType: 'GERACAO_AUTOMATICA',
+        details: `Geração/atualização automática da escala (${monthIndex0 + 1}/${year}) para ${
+          targetEmps.filter((e) => e.active).length
+        } colaboradores.`,
+      });
       return {
         ...prev,
         schedules: updatedSchedules,
+        auditLogs: nextLogs,
         lastUpdated: new Date().toISOString(),
       };
     });
@@ -663,18 +734,42 @@ export default function App() {
       historyRecord?: AbsenceRecord;
     }
   ) => {
+    const targetEmpCheck = state.employees.find((e) => e.id === employeeId);
+    if (!accessContext.canEditEmployee(targetEmpCheck)) {
+      verifyBackendPermission('EDIT_SCHEDULE', targetEmpCheck?.unitId);
+      notifyPermissionDenied(
+        accessContext.isReadOnlyCollaborator
+          ? 'Permissão negada: O perfil COLABORADOR não pode alterar a escala.'
+          : 'Permissão negada: Como LÍDER, você só pode editar colaboradores dos setores sob sua responsabilidade.'
+      );
+      return;
+    }
+    verifyBackendPermission('EDIT_SCHEDULE', targetEmpCheck?.unitId);
+
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
+      const nowIso = new Date().toISOString();
       const ymKey = getYearMonthKey(year, monthIndex0);
       const nextSchedules = { ...prev.schedules };
       const monthMap = { ...(nextSchedules[ymKey] || {}) };
       const empMap = { ...(monthMap[employeeId] || {}) };
-      empMap[day] = cellData;
+      const primaryEmp = prev.employees.find((e) => e.id === employeeId);
+      const previousStatus =
+        empMap[day]?.status ||
+        (primaryEmp
+          ? computeRegimeShiftForDay(primaryEmp, year, monthIndex0, day)
+          : undefined);
+
+      empMap[day] = {
+        ...cellData,
+        updatedBy: ctx.actorName,
+        updatedAt: nowIso,
+      };
       monthMap[employeeId] = empMap;
 
       // Se for permuta, atualiza também o colega na mesma data e na data de devolução
       if (extraOptions?.swapPartnerId) {
         const partnerId = extraOptions.swapPartnerId;
-        const primaryEmp = prev.employees.find((e) => e.id === employeeId);
         const partnerMap = { ...(monthMap[partnerId] || {}) };
         partnerMap[day] = {
           status: 'TR',
@@ -682,6 +777,8 @@ export default function App() {
           swapWithEmployeeName: primaryEmp?.name,
           swapReturnDate: extraOptions.swapReturnDate,
           note: `Cobrindo plantão de ${primaryEmp?.name || 'colega'}`,
+          updatedBy: ctx.actorName,
+          updatedAt: nowIso,
         };
         monthMap[partnerId] = partnerMap;
 
@@ -696,6 +793,8 @@ export default function App() {
             status: 'TR',
             swapWithEmployeeId: partnerId,
             note: `Devolução de permuta do dia ${day}/${monthIndex0 + 1}`,
+            updatedBy: ctx.actorName,
+            updatedAt: nowIso,
           };
           retMonthMap[employeeId] = empRetMap;
           nextSchedules[retKey] = retMonthMap;
@@ -707,6 +806,14 @@ export default function App() {
       // Atualiza histórico e saldo de banco de horas do colaborador
       // Se a célula da escala mudou para Atestado (AT), BH, Folga (F) ou Plantão (M/T/N), remove eventual FALTA registrada nessa mesma data
       const targetDateIso = formatIsoDate(year, monthIndex0, day);
+      const stampedRecord = extraOptions?.historyRecord
+        ? {
+            ...extraOptions.historyRecord,
+            registeredBy: extraOptions.historyRecord.registeredBy || ctx.actorName,
+            registeredByRole: extraOptions.historyRecord.registeredByRole || ctx.role,
+          }
+        : undefined;
+
       const nextEmployees = prev.employees.map((emp) => {
         if (emp.id !== employeeId) return emp;
         const newBalance =
@@ -715,8 +822,8 @@ export default function App() {
           cellData.status !== 'FA'
             ? removeCoveredFaltasFromHistory(emp.history, targetDateIso, 1).nextHistory
             : emp.history;
-        const newHistory = extraOptions?.historyRecord
-          ? [extraOptions.historyRecord, ...cleanedHistory]
+        const newHistory = stampedRecord
+          ? [stampedRecord, ...cleanedHistory]
           : cleanedHistory;
         return {
           ...emp,
@@ -725,11 +832,44 @@ export default function App() {
         };
       });
 
+      const unitObj = prev.units.find(
+        (u) => u.id === (cellData.unitOverrideId || primaryEmp?.unitId)
+      );
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType:
+          cellData.status === 'TR'
+            ? 'PERMUTA'
+            : cellData.status === 'AT'
+            ? 'ATESTADO'
+            : cellData.status === 'FA'
+            ? 'FALTA'
+            : cellData.status === 'BH'
+            ? 'BANCO_HORAS'
+            : cellData.status === 'FE'
+            ? 'FERIAS'
+            : 'EDICAO_CELULA',
+        employeeId,
+        employeeName: primaryEmp?.name,
+        unitId: unitObj?.id,
+        unitName: unitObj?.name,
+        targetDate: targetDateIso,
+        previousStatus,
+        newStatus: cellData.status,
+        details: `${primaryEmp?.name || 'Colaborador'} em ${String(day).padStart(2, '0')}/${String(
+          monthIndex0 + 1
+        ).padStart(2, '0')}: ${previousStatus || '-'} → ${cellData.status}${
+          cellData.note ? ` (${cellData.note})` : ''
+        }`,
+      });
+
       return {
         ...prev,
         employees: nextEmployees,
         schedules: nextSchedules,
-        lastUpdated: new Date().toISOString(),
+        auditLogs: nextLogs,
+        lastUpdated: nowIso,
       };
     });
   };
@@ -740,7 +880,19 @@ export default function App() {
     newCustomRole?: string,
     newUnitToCreate?: HospitalUnit
   ) => {
+    if (!accessContext.canEditUnit(emp.unitId)) {
+      verifyBackendPermission('EDIT_EMPLOYEE', emp.unitId);
+      notifyPermissionDenied(
+        accessContext.isReadOnlyCollaborator
+          ? 'Permissão negada: O perfil COLABORADOR possui acesso somente leitura.'
+          : 'Permissão negada: Como LÍDER, você só pode cadastrar ou editar profissionais nos setores sob sua responsabilidade.'
+      );
+      return;
+    }
+    verifyBackendPermission('EDIT_EMPLOYEE', emp.unitId);
+
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
       const existingEmp = prev.employees.find((e) => e.id === emp.id);
       const exists = Boolean(existingEmp);
       const nextEmployees = exists
@@ -774,25 +926,60 @@ export default function App() {
           )
         : reapplyEmployeeHistoryToSchedules(nextEmployees, prev.schedules);
 
+      const unitObj = nextUnits.find((u) => u.id === emp.unitId);
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType: 'CADASTRO_COLABORADOR',
+        employeeId: emp.id,
+        employeeName: emp.name,
+        unitId: emp.unitId,
+        unitName: unitObj?.name,
+        details: `${exists ? 'Atualização cadastral' : 'Novo cadastro'}: ${emp.name} (${emp.role} · ${
+          unitObj?.name || 'Setor'
+        })`,
+      });
+
       return deduplicateEscalaProState({
         ...prev,
         units: nextUnits,
         customRoles: nextCustomRoles,
         employees: nextEmployees,
         schedules: nextSchedules,
+        auditLogs: nextLogs,
         lastUpdated: new Date().toISOString(),
       });
     });
   };
 
   const handleDeleteEmployee = (employeeId: string) => {
-    commitUserMutation((prev) =>
-      deduplicateEscalaProState({
+    const targetEmp = state.employees.find((e) => e.id === employeeId);
+    if (!accessContext.canEditEmployee(targetEmp)) {
+      verifyBackendPermission('EDIT_EMPLOYEE', targetEmp?.unitId);
+      notifyPermissionDenied(
+        'Permissão negada: Você não possui autorização para remover colaboradores deste setor.'
+      );
+      return;
+    }
+    verifyBackendPermission('EDIT_EMPLOYEE', targetEmp?.unitId);
+    commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
+      const empToDelete = prev.employees.find((e) => e.id === employeeId);
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType: 'CADASTRO_COLABORADOR',
+        employeeId,
+        employeeName: empToDelete?.name,
+        details: `Remoção de cadastro do colaborador ${empToDelete?.name || employeeId}.`,
+      });
+      return deduplicateEscalaProState({
         ...prev,
         employees: prev.employees.filter((e) => e.id !== employeeId),
+        auditLogs: nextLogs,
         lastUpdated: new Date().toISOString(),
-      })
-    );
+      });
+    });
   };
 
   // Registra Folga (F), Falta (FA), Atestado Médico (AT), Férias (FE) ou Banco de Horas (BH) a partir do Prontuário
@@ -802,12 +989,30 @@ export default function App() {
     statusToApply: 'F' | 'FA' | 'AT' | 'FE' | 'BH',
     hourBankDelta?: number
   ) => {
+    const targetEmp = state.employees.find((e) => e.id === employeeId);
+    if (!accessContext.canEditEmployee(targetEmp)) {
+      verifyBackendPermission('EDIT_EMPLOYEE', targetEmp?.unitId);
+      notifyPermissionDenied(
+        'Permissão negada: Perfil atual não possui permissão para lançar ocorrências neste setor.'
+      );
+      return;
+    }
+    verifyBackendPermission('EDIT_EMPLOYEE', targetEmp?.unitId);
+
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
+      const stampedRecord: AbsenceRecord = {
+        ...record,
+        registeredBy: record.registeredBy || ctx.actorName,
+        registeredByRole: record.registeredByRole || ctx.role,
+      };
+      const empTarget = prev.employees.find((e) => e.id === employeeId);
+
       const nextEmployees = prev.employees.map((emp) => {
         if (emp.id !== employeeId) return emp;
         const cleanedHistory =
           statusToApply !== 'FA'
-            ? removeCoveredFaltasFromHistory(emp.history, record.startDate, record.daysCount)
+            ? removeCoveredFaltasFromHistory(emp.history, stampedRecord.startDate, stampedRecord.daysCount)
                 .nextHistory
             : emp.history;
         const nextBal =
@@ -815,22 +1020,22 @@ export default function App() {
         return {
           ...emp,
           hourBankBalance: nextBal,
-          history: [record, ...cleanedHistory],
+          history: [stampedRecord, ...cleanedHistory],
         };
       });
 
       let nextSchedules = applyAbsenceToSchedules(
         prev.schedules,
         employeeId,
-        record.startDate,
-        record.daysCount,
+        stampedRecord.startDate,
+        stampedRecord.daysCount,
         statusToApply,
-        record.reason
+        stampedRecord.reason
       );
 
       // Se for BH (Banco de Horas), grava também as horas descontadas na(s) célula(s) da escala
       if (statusToApply === 'BH') {
-        const coveredDates = expandIsoDateRange(record.startDate, record.daysCount);
+        const coveredDates = expandIsoDateRange(stampedRecord.startDate, stampedRecord.daysCount);
         const perDayDelta =
           hourBankDelta !== undefined && coveredDates.length > 0
             ? Math.round((hourBankDelta / coveredDates.length) * 100) / 100
@@ -844,9 +1049,11 @@ export default function App() {
           empMap[day] = {
             ...existingCell,
             status: 'BH',
-            note: record.reason,
+            note: stampedRecord.reason,
             extraHours: perDayDelta,
-            timeTrackingSubType: record.timeTrackingSubType || 'FOLGA_BH',
+            timeTrackingSubType: stampedRecord.timeTrackingSubType || 'FOLGA_BH',
+            updatedBy: ctx.actorName,
+            updatedAt: new Date().toISOString(),
           };
           monthMap[employeeId] = empMap;
           nextSchedules = {
@@ -856,10 +1063,33 @@ export default function App() {
         });
       }
 
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType:
+          statusToApply === 'AT'
+            ? 'ATESTADO'
+            : statusToApply === 'FA'
+            ? 'FALTA'
+            : statusToApply === 'FE'
+            ? 'FERIAS'
+            : statusToApply === 'BH'
+            ? 'BANCO_HORAS'
+            : 'FOLGA',
+        employeeId,
+        employeeName: empTarget?.name,
+        targetDate: stampedRecord.startDate,
+        newStatus: statusToApply,
+        details: `${empTarget?.name || 'Colaborador'}: ${stampedRecord.type} a partir de ${
+          stampedRecord.startDate
+        } (${stampedRecord.daysCount}d) — ${stampedRecord.reason}`,
+      });
+
       return {
         ...prev,
         employees: nextEmployees,
         schedules: nextSchedules,
+        auditLogs: nextLogs,
         lastUpdated: new Date().toISOString(),
       };
     });
@@ -870,6 +1100,12 @@ export default function App() {
     initialType: 'FOLGA' | 'ATESTADO' | 'DECLARACAO_HORAS' | 'FALTA' | 'FERIAS' = 'ATESTADO',
     initialStartDateIso?: string
   ) => {
+    if (accessContext.isReadOnlyCollaborator) {
+      notifyPermissionDenied(
+        'Acesso somente leitura: O perfil COLABORADOR não pode registrar novos lançamentos administrativos.'
+      );
+      return;
+    }
     setQuickWizardConfig({
       open: true,
       employeeId,
@@ -885,24 +1121,42 @@ export default function App() {
     scheduleStatusToApply?: 'F' | 'AT' | 'FA' | 'FE' | 'BH';
     hourBankDelta?: number;
   }) => {
+    const checkEmp = state.employees.find((e) => e.id === params.employeeId);
+    if (!accessContext.canEditEmployee(checkEmp)) {
+      verifyBackendPermission('EDIT_EMPLOYEE', checkEmp?.unitId);
+      notifyPermissionDenied(
+        'Permissão negada: Você só pode lançar ocorrências para colaboradores dos setores autorizados ao seu perfil.'
+      );
+      return;
+    }
+    verifyBackendPermission('EDIT_EMPLOYEE', checkEmp?.unitId);
+
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
+      const nowIso = new Date().toISOString();
       const targetEmp = prev.employees.find((e) => e.id === params.employeeId);
+      const stampedRecord: AbsenceRecord = {
+        ...params.record,
+        registeredBy: params.record.registeredBy || ctx.actorName,
+        registeredByRole: params.record.registeredByRole || ctx.role,
+      };
+
       const nextEmployees = prev.employees.map((emp) => {
         if (emp.id !== params.employeeId) return emp;
         const nextBal =
           Math.round((emp.hourBankBalance + (params.hourBankDelta || 0)) * 100) / 100;
         const cleanedHistory =
-          params.record.type !== 'FALTA'
+          stampedRecord.type !== 'FALTA'
             ? removeCoveredFaltasFromHistory(
                 emp.history,
-                params.record.startDate,
-                params.record.daysCount
+                stampedRecord.startDate,
+                stampedRecord.daysCount
               ).nextHistory
             : emp.history;
         return {
           ...emp,
           hourBankBalance: nextBal,
-          history: [params.record, ...cleanedHistory],
+          history: [stampedRecord, ...cleanedHistory],
         };
       });
 
@@ -912,21 +1166,21 @@ export default function App() {
         nextSchedules = applyAbsenceToSchedules(
           prev.schedules,
           params.employeeId,
-          params.record.startDate,
-          params.record.daysCount,
+          stampedRecord.startDate,
+          stampedRecord.daysCount,
           params.scheduleStatusToApply,
-          params.record.reason
+          stampedRecord.reason
         );
       } else if (
         targetEmp &&
-        (params.record.type === 'DECLARACAO_HORAS' ||
-          params.record.type === 'HORA_EXTRA' ||
-          params.record.type === 'BANCO_HORAS' ||
+        (stampedRecord.type === 'DECLARACAO_HORAS' ||
+          stampedRecord.type === 'HORA_EXTRA' ||
+          stampedRecord.type === 'BANCO_HORAS' ||
           params.scheduleStatusToApply === 'BH')
       ) {
         const coveredDates = expandIsoDateRange(
-          params.record.startDate,
-          params.record.daysCount || 1
+          stampedRecord.startDate,
+          stampedRecord.daysCount || 1
         );
         const perDayDelta =
           params.hourBankDelta !== undefined && coveredDates.length > 0
@@ -949,23 +1203,25 @@ export default function App() {
                 : existingCell?.status === 'FA'
                 ? defaultStatus
                 : existingCell?.status || defaultStatus,
-            note: params.record.reason,
+            note: stampedRecord.reason,
             extraHours:
               perDayDelta !== undefined && perDayDelta !== 0
                 ? params.scheduleStatusToApply === 'BH'
                   ? perDayDelta
                   : Math.round(((existingCell?.extraHours || 0) + perDayDelta) * 100) / 100
                 : existingCell?.extraHours,
-            timeTrackingSubType: params.record.timeTrackingSubType,
-            plannedStartTime: params.record.plannedStartTime,
-            plannedEndTime: params.record.plannedEndTime,
-            actualStartTime: params.record.actualStartTime,
-            actualEndTime: params.record.actualEndTime,
-            declarationDelivered: params.record.declarationDelivered,
+            timeTrackingSubType: stampedRecord.timeTrackingSubType,
+            plannedStartTime: stampedRecord.plannedStartTime,
+            plannedEndTime: stampedRecord.plannedEndTime,
+            actualStartTime: stampedRecord.actualStartTime,
+            actualEndTime: stampedRecord.actualEndTime,
+            declarationDelivered: stampedRecord.declarationDelivered,
             abonedHours:
-              (params.hourBankDelta || 0) === 0 && params.record.hoursDuration
-                ? params.record.hoursDuration
+              (params.hourBankDelta || 0) === 0 && stampedRecord.hoursDuration
+                ? stampedRecord.hoursDuration
                 : existingCell?.abonedHours,
+            updatedBy: ctx.actorName,
+            updatedAt: nowIso,
           };
           monthMap[params.employeeId] = empMap;
           nextSchedules = {
@@ -975,17 +1231,50 @@ export default function App() {
         });
       }
 
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType:
+          stampedRecord.type === 'ATESTADO'
+            ? 'ATESTADO'
+            : stampedRecord.type === 'FALTA'
+            ? 'FALTA'
+            : stampedRecord.type === 'FERIAS'
+            ? 'FERIAS'
+            : stampedRecord.type === 'BANCO_HORAS'
+            ? 'BANCO_HORAS'
+            : stampedRecord.type === 'HORA_EXTRA'
+            ? 'HORA_EXTRA'
+            : stampedRecord.type === 'DECLARACAO_HORAS'
+            ? 'DECLARACAO_HORAS'
+            : 'FOLGA',
+        employeeId: params.employeeId,
+        employeeName: targetEmp?.name,
+        unitId: targetEmp?.unitId,
+        targetDate: stampedRecord.startDate,
+        newStatus: params.scheduleStatusToApply,
+        details: `${targetEmp?.name || 'Colaborador'} (${stampedRecord.startDate}): ${
+          stampedRecord.reason
+        }`,
+      });
+
       return {
         ...prev,
         employees: nextEmployees,
         schedules: nextSchedules,
-        lastUpdated: new Date().toISOString(),
+        auditLogs: nextLogs,
+        lastUpdated: nowIso,
       };
     });
   };
 
   // Alterna o status de entrega física da Declaração de Horas (Entregue <-> Pendente entregar papel)
   const handleToggleDeclarationDelivered = (employeeId: string, recordId: string) => {
+    const checkEmp = state.employees.find((e) => e.id === employeeId);
+    if (!accessContext.canEditEmployee(checkEmp)) {
+      notifyPermissionDenied('Permissão negada para alterar registros deste setor.');
+      return;
+    }
     commitUserMutation((prev) => {
       let updatedDateIso = '';
       let updatedDelivered = true;
@@ -1050,6 +1339,11 @@ export default function App() {
 
   // Exclui um lançamento de horário/declaração e estorna eventual impacto no Banco de Horas
   const handleDeleteTimeRecord = (employeeId: string, recordId: string) => {
+    const checkEmp = state.employees.find((e) => e.id === employeeId);
+    if (!accessContext.canEditEmployee(checkEmp)) {
+      notifyPermissionDenied('Permissão negada para excluir registros deste setor.');
+      return;
+    }
     commitUserMutation((prev) => {
       const nextEmployees = prev.employees.map((emp) => {
         if (emp.id !== employeeId) return emp;
@@ -1074,7 +1368,12 @@ export default function App() {
 
   // Importa lote de colaboradores do Assistente de Arquivos e gera a escala deles
   const handleImportEmployeesBatch = (newEmployees: Employee[]) => {
+    if (accessContext.isReadOnlyCollaborator) {
+      notifyPermissionDenied('Permissão negada: O perfil COLABORADOR não pode importar cadastros.');
+      return;
+    }
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
       const combined = [...prev.employees, ...newEmployees];
       const now = new Date();
       const updatedSchedules = generateAutomaticScheduleForMonth(
@@ -1084,10 +1383,17 @@ export default function App() {
         now.getMonth(),
         true
       );
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType: 'CADASTRO_COLABORADOR',
+        details: `Importação em lote de ${newEmployees.length} colaboradores via arquivo.`,
+      });
       return deduplicateEscalaProState({
         ...prev,
         employees: combined,
         schedules: updatedSchedules,
+        auditLogs: nextLogs,
         lastUpdated: new Date().toISOString(),
       });
     });
@@ -1105,7 +1411,13 @@ export default function App() {
       cells: { ymKey: string; day: number; status: ShiftStatus; note?: string }[];
     }[]
   ) => {
+    if (accessContext.isReadOnlyCollaborator) {
+      notifyPermissionDenied('Permissão negada: O perfil COLABORADOR não pode importar escalas.');
+      return;
+    }
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
+      const nowIso = new Date().toISOString();
       let nextEmployees = [...prev.employees];
       const nextSchedules: MonthlyScheduleMap = { ...prev.schedules };
 
@@ -1160,15 +1472,25 @@ export default function App() {
             ...(existingCell || {}),
             status: cell.status,
             note: cell.note || existingCell?.note || 'Importado da escala',
+            updatedBy: ctx.actorName,
+            updatedAt: nowIso,
           };
         }
       }
+
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType: 'IMPORTACAO_ESCALA',
+        details: `Importação direta de escala concluída para ${items.length} colaboradores.`,
+      });
 
       return deduplicateEscalaProState({
         ...prev,
         employees: nextEmployees,
         schedules: nextSchedules,
-        lastUpdated: new Date().toISOString(),
+        auditLogs: nextLogs,
+        lastUpdated: nowIso,
       });
     });
   };
@@ -1183,7 +1505,12 @@ export default function App() {
       reason: string;
     }[]
   ) => {
+    if (accessContext.isReadOnlyCollaborator) {
+      notifyPermissionDenied('Permissão negada: O perfil COLABORADOR não pode alterar saldos.');
+      return;
+    }
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
       const todayIso = new Date().toISOString().slice(0, 10);
       let nextEmployees = [...prev.employees];
       const newlyCreated: Employee[] = [];
@@ -1207,6 +1534,8 @@ export default function App() {
               daysCount: 1,
               reason: item.reason,
               extraHours: delta,
+              registeredBy: ctx.actorName,
+              registeredByRole: ctx.role,
               createdAt: new Date().toISOString(),
             };
 
@@ -1225,6 +1554,8 @@ export default function App() {
             daysCount: 1,
             reason: item.reason,
             extraHours: item.hoursValue,
+            registeredBy: ctx.actorName,
+            registeredByRole: ctx.role,
             createdAt: new Date().toISOString(),
           };
           const empWithHistory: Employee = {
@@ -1248,10 +1579,18 @@ export default function App() {
             )
           : prev.schedules;
 
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType: 'BANCO_HORAS',
+        details: `Importação/atualização em lote de Banco de Horas para ${updates.length} colaboradores.`,
+      });
+
       return deduplicateEscalaProState({
         ...prev,
         employees: nextEmployees,
         schedules: nextSchedules,
+        auditLogs: nextLogs,
         lastUpdated: new Date().toISOString(),
       });
     });
@@ -1264,8 +1603,17 @@ export default function App() {
     deltaHours: number,
     reason: string
   ) => {
+    const checkEmp = state.employees.find((e) => e.id === employeeId);
+    if (!accessContext.canEditEmployee(checkEmp)) {
+      notifyPermissionDenied(
+        'Permissão negada: Você não possui permissão para ajustar o Banco de Horas deste colaborador.'
+      );
+      return;
+    }
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
       const todayIso = new Date().toISOString().slice(0, 10);
+      const targetEmp = prev.employees.find((e) => e.id === employeeId);
       const nextEmployees = prev.employees.map((emp) => {
         if (emp.id !== employeeId) return emp;
         const logRecord: AbsenceRecord = {
@@ -1276,6 +1624,8 @@ export default function App() {
           daysCount: 1,
           reason,
           extraHours: deltaHours,
+          registeredBy: ctx.actorName,
+          registeredByRole: ctx.role,
           createdAt: new Date().toISOString(),
         };
         return {
@@ -1285,9 +1635,22 @@ export default function App() {
         };
       });
 
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType: 'BANCO_HORAS',
+        employeeId,
+        employeeName: targetEmp?.name,
+        targetDate: todayIso,
+        details: `Ajuste de Banco de Horas de ${targetEmp?.name || 'Colaborador'}: ${
+          deltaHours >= 0 ? `+${deltaHours}h` : `${deltaHours}h`
+        } (${reason})`,
+      });
+
       return {
         ...prev,
         employees: nextEmployees,
+        auditLogs: nextLogs,
         lastUpdated: new Date().toISOString(),
       };
     });
@@ -1297,7 +1660,16 @@ export default function App() {
     manager: ManagerProfile,
     units: HospitalUnit[]
   ) => {
+    if (!accessContext.canManageSettings) {
+      verifyBackendPermission('MANAGE_SETTINGS');
+      notifyPermissionDenied(
+        'Apenas o perfil ADMINISTRADOR pode alterar os setores globais e configurações da instituição.'
+      );
+      return;
+    }
+    verifyBackendPermission('MANAGE_SETTINGS');
     commitUserMutation((prev) => {
+      const ctx = getEffectiveAccessContext(prev, currentUser);
       const validIds = new Set(units.map((u) => u.id));
       const fallbackUnitId = units[0]?.id || 'unit-default-1';
 
@@ -1317,11 +1689,19 @@ export default function App() {
         };
       });
 
+      const nextLogs = appendAuditLog(prev.auditLogs, {
+        responsibleName: ctx.actorName,
+        responsibleRole: ctx.role,
+        actionType: 'CONFIGURACAO',
+        details: `Atualização institucional: ${manager.hospitalName} (${units.length} unidades ativas).`,
+      });
+
       return deduplicateEscalaProState({
         ...prev,
         manager,
         units,
         employees: remappedEmployees,
+        auditLogs: nextLogs,
         lastUpdated: new Date().toISOString(),
       });
     });
@@ -1391,7 +1771,7 @@ export default function App() {
               Escala<span className="text-[#0d9488]">Pro</span>
             </span>
             <span className="text-[11px] text-slate-400 block truncate">
-              {state.manager.sectorName} Hospitalar
+              {state.manager.sectorName || 'Gestão'} Hospitalar
             </span>
           </div>
         </div>
@@ -1419,23 +1799,27 @@ export default function App() {
         </nav>
 
         <div className="p-3.5 border-t border-slate-800 space-y-2">
-          <button
-            type="button"
-            onClick={() => handleOpenQuickLeaveWizard(null, 'ATESTADO')}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-bold transition-colors cursor-pointer"
-          >
-            <FileWarning className="w-4 h-4 shrink-0" />
-            <span className="truncate">+ Atestado / Horas</span>
-          </button>
+          {!accessContext.isReadOnlyCollaborator && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleOpenQuickLeaveWizard(null, 'ATESTADO')}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <FileWarning className="w-4 h-4 shrink-0" />
+                <span className="truncate">+ Atestado / Horas</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setModalEmployeeTarget('NEW')}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-xs font-bold transition-colors cursor-pointer"
-          >
-            <UserPlus className="w-4 h-4 shrink-0" />
-            <span className="truncate">+ Novo Colaborador</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setModalEmployeeTarget('NEW')}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4 shrink-0" />
+                <span className="truncate">+ Novo Colaborador</span>
+              </button>
+            </>
+          )}
 
           {!isInstalled && isInstallable && (
             <button
@@ -1473,51 +1857,73 @@ export default function App() {
 
       {/* ÁREA PRINCIPAL (Desktop com margem esquerda w-60 e min-w-0 para nunca cortar na direita) */}
       <div className="flex-1 min-w-0 w-full max-w-full md:pl-60 flex flex-col min-h-screen overflow-x-clip">
-        {/* TOP BAR (Com pt-safe externo e altura mínima garantida na linha interna para nunca cortar no topo do iPhone) */}
-        <header className="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe w-full max-w-full">
-          <div className="px-3.5 sm:px-4 md:px-6 min-h-[56px] md:min-h-[64px] py-2 flex items-center justify-between gap-2 sm:gap-3 w-full max-w-full">
-            {/* Zona 1: Brand / Hospital */}
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        {/* TOP BAR SAAS HOSPITALAR */}
+        <header className="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe w-full max-w-full shadow-xs">
+          <div className="px-3.5 sm:px-4 md:px-6 min-h-[60px] md:min-h-[68px] py-2 flex items-center justify-between gap-2 sm:gap-3 w-full max-w-full">
+            {/* Zona 1: Identificação Oficial do Hospital, Setor e Gestor */}
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
               <div className="md:hidden shrink-0">
-                <Logo size={28} />
+                <Logo size={30} />
+              </div>
+              <div className="hidden md:flex w-10 h-10 rounded-xl bg-teal-50 border border-teal-200/80 items-center justify-center text-teal-700 shrink-0">
+                <Building2 className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <span className="text-sm md:text-base font-bold text-slate-900 block truncate leading-tight">
-                  {state.manager.hospitalName || 'EscalaPro Hospitalar'}
-                </span>
-                <span className="text-[11px] text-slate-500 hidden sm:block truncate leading-tight mt-0.5">
-                  {state.manager.name || currentUser.name} · {currentUser.email}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm md:text-base font-extrabold text-slate-900 truncate leading-tight">
+                    {state.manager.hospitalName || 'Hospital / Instituição de Saúde'}
+                  </span>
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
+                    Setor: {state.manager.sectorName || 'Geral'}
+                  </span>
+                  <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                    {state.units.length} {state.units.length === 1 ? 'unidade' : 'unidades'} ·{' '}
+                    {state.employees.filter((e) => e.active).length} ativos
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-[11px] text-slate-500 truncate leading-tight mt-0.5">
+                  <span className="font-semibold text-slate-700 truncate">
+                    {state.manager.name || currentUser.name}
+                  </span>
+                  <span className="hidden sm:inline">·</span>
+                  <span className="hidden sm:inline truncate">
+                    {state.manager.role || 'Gestão de Escalas'}
+                  </span>
+                  <span className="hidden md:inline text-emerald-700 font-semibold">
+                    · {cloudSyncStatus === 'syncing' ? 'Sincronizando nuvem...' : 'Nuvem ativa'}
+                  </span>
+                </div>
               </div>
             </div>
 
-            {/* Zona 2: Links de navegação rápida em texto no desktop */}
-            <nav className="hidden xl:flex items-center gap-4 text-xs font-semibold text-slate-600 shrink-0">
-              {state.units.slice(0, 4).map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() =>
-                    updateNav({
-                      activePage: 'escala',
-                      selectedUnitFilter: u.id,
-                    })
-                  }
-                  className="hover:text-teal-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer max-w-[130px] truncate"
-                >
-                  {u.name}
-                </button>
-              ))}
-            </nav>
-
-            {/* Zona 3: Sincronizar + Ação Primária Contextual */}
+            {/* Zona 2: Seletor de Perfil RBAC + Sincronizar + Ação Primária */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {!isOnline && (
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700">
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
                   <WifiOff className="w-3.5 h-3.5" />
-                  Offline
+                  <span className="hidden sm:inline">Offline</span>
                 </span>
               )}
+
+              {/* Seletor rápido de Perfil de Acesso (RBAC) */}
+              <div className="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-xl px-2 py-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-teal-700 shrink-0 hidden sm:block" />
+                <select
+                  aria-label="Perfil de Acesso RBAC"
+                  value={accessContext.role}
+                  onChange={(e) =>
+                    handleUpdateAccessControl({
+                      activeViewRole: e.target.value as AccessRole,
+                    })
+                  }
+                  className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer pr-1"
+                >
+                  <option value="ADMINISTRADOR">Perfil: Administrador</option>
+                  <option value="LIDER">Perfil: Líder de Setor</option>
+                  <option value="COLABORADOR">Perfil: Colaborador</option>
+                </select>
+              </div>
+
               <button
                 type="button"
                 onClick={handleManualCloudSync}
@@ -1532,16 +1938,22 @@ export default function App() {
                 />
                 <span className="hidden sm:inline">Sincronizar</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNewEmployeeUnitId(null);
-                  setModalEmployeeTarget('NEW');
-                }}
-                className="px-3 py-2 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                + Colaborador
-              </button>
+
+              {!accessContext.isReadOnlyCollaborator && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewEmployeeUnitId(
+                      accessContext.isLeader ? accessContext.allowedUnitIds[0] || null : null
+                    );
+                    setModalEmployeeTarget('NEW');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  + Colaborador
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleLogout}
@@ -1552,10 +1964,97 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {/* Barra contextual de escopo RBAC quando em modo LÍDER ou COLABORADOR */}
+          {accessContext.role !== 'ADMINISTRADOR' && (
+            <div className="px-3.5 sm:px-6 py-2 bg-slate-900 text-white text-xs flex flex-wrap items-center justify-between gap-2 border-t border-slate-800">
+              {accessContext.role === 'LIDER' ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-teal-300">
+                    Modo Líder de Setor Ativo:
+                  </span>
+                  <span className="text-slate-300">
+                    Edição permitida somente nos setores sob sua responsabilidade:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {state.units.map((u) => {
+                      const checked = accessContext.allowedUnitIds.includes(u.id);
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => {
+                            const curr = accessContext.allowedUnitIds;
+                            const next = checked
+                              ? curr.length > 1
+                                ? curr.filter((id) => id !== u.id)
+                                : curr
+                              : [...curr, u.id];
+                            handleUpdateAccessControl({ activeLeaderUnitIds: next });
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                            checked
+                              ? 'bg-teal-600 text-white'
+                              : 'bg-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {checked ? '✓ ' : ''}
+                          {u.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-amber-300">
+                    Modo Colaborador (Somente Leitura):
+                  </span>
+                  <span className="text-slate-300">Visualizando como:</span>
+                  <select
+                    value={accessContext.linkedEmployeeId || ''}
+                    onChange={(e) => {
+                      const empId = e.target.value;
+                      handleUpdateAccessControl({
+                        activeCollaboratorEmployeeId: empId,
+                      });
+                    }}
+                    className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1 text-xs font-bold"
+                  >
+                    {state.employees
+                      .filter((e) => e.active)
+                      .map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.name} ({emp.role})
+                        </option>
+                      ))}
+                  </select>
+                  {accessContext.linkedEmployeeId && (
+                    <button
+                      type="button"
+                      onClick={() => setModalEmployeeTarget(accessContext.linkedEmployeeId!)}
+                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Abrir Meu Prontuário & Escala
+                    </button>
+                  )}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  handleUpdateAccessControl({ activeViewRole: 'ADMINISTRADOR' })
+                }
+                className="text-[11px] font-bold text-slate-300 hover:text-white underline cursor-pointer"
+              >
+                Voltar para Administrador Total
+              </button>
+            </div>
+          )}
         </header>
 
-        {/* CONTEÚDO DA TELA ATIVA */}
-        <main className="flex-1 min-w-0 p-4 md:p-6 pb-24 md:pb-10 max-w-6xl w-full mx-auto space-y-5 overflow-x-clip">
+        {/* CONTEÚDO DA TELA ATIVA (Aproveita largura total no Desktop para grade estilo Excel) */}
+        <main className="flex-1 min-w-0 p-3.5 sm:p-4 md:p-6 pb-24 md:pb-10 max-w-[1440px] w-full mx-auto space-y-5 overflow-x-clip">
           {syncNoticeMsg && (
             <div className="no-print p-3.5 rounded-2xl bg-teal-50 border border-teal-200 text-teal-900 text-xs font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
@@ -1643,6 +2142,7 @@ export default function App() {
               onDeleteAccount={handleDeleteAccount}
               onUpdateManagerAndUnits={handleUpdateManagerAndUnits}
               onUpdatePushConfig={handleUpdatePushConfig}
+              onUpdateAccessControl={handleUpdateAccessControl}
               onLoadDemoData={handleLoadDemoData}
               onOpenNewEmployeeForUnit={(unitId) => {
                 setNewEmployeeUnitId(unitId);

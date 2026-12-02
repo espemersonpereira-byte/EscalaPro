@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AbsenceRecord,
+  ACCESS_ROLE_LABELS,
   Employee,
   EscalaProState,
   ExtractedScheduleRow,
@@ -18,6 +19,7 @@ import {
   buildFortnightCycleSlots,
   computeHoursDiffBetweenTimes,
   computeRegimeShiftForDay,
+  detectScheduleConflicts,
   formatDecimalHoursPtBr,
   formatIsoDate,
   getDaysInMonth,
@@ -25,9 +27,11 @@ import {
   getYearMonthKey,
   matchEmployeeByName,
   parseEmployeeWorkHours,
+  ScheduleConflictItem,
 } from '../services/storageService';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeftRight,
   Calendar,
   Check,
@@ -38,9 +42,13 @@ import {
   Download,
   FileUp,
   Filter,
+  History,
+  LayoutGrid,
   Loader2,
   Printer,
+  Search,
   Sparkles,
+  Table2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -197,6 +205,14 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
   const [whatsappFeedback, setWhatsappFeedback] = useState<string | null>(null);
   const [autoGenBanner, setAutoGenBanner] = useState<string | null>(null);
 
+  // Novos controles profissionais: Grade Compacta tipo Excel, Visualização Mobile em Cartões, Busca, Conflitos e Histórico de Alterações
+  const [isExcelCompactMode, setIsExcelCompactMode] = useState<boolean>(false);
+  const [mobileScheduleView, setMobileScheduleView] = useState<'GRID' | 'CARDS'>('GRID');
+  const [employeeSearchTerm, setEmployeeSearchTerm] = useState<string>('');
+  const [isConflictModalOpen, setIsConflictModalOpen] = useState<boolean>(false);
+  const [isAuditHistoryModalOpen, setIsAuditHistoryModalOpen] = useState<boolean>(false);
+  const [auditSearchFilter, setAuditSearchFilter] = useState<string>('');
+
   const nextYm = useMemo(
     () => getNextYearMonth(selectedYear, selectedMonth0),
     [selectedYear, selectedMonth0]
@@ -237,8 +253,9 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
     };
   };
 
-  // Colaboradores filtrados pelos seletores superiores
+  // Colaboradores filtrados pelos seletores superiores + busca por nome/matrícula
   const filteredEmployees = useMemo(() => {
+    const q = employeeSearchTerm.trim().toLowerCase();
     return state.employees.filter((emp) => {
       if (!emp.active) return false;
       if (
@@ -259,6 +276,14 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
       ) {
         return false;
       }
+      if (
+        q &&
+        !emp.name.toLowerCase().includes(q) &&
+        !(emp.registrationNumber || '').toLowerCase().includes(q) &&
+        !emp.role.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
   }, [
@@ -266,7 +291,22 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
     navContext.selectedUnitFilter,
     navContext.selectedShiftFilter,
     navContext.selectedRoleFilter,
+    employeeSearchTerm,
   ]);
+
+  // Detecção automática de Conflitos de Horários e Sobreposição de Plantões
+  const scheduleConflicts = useMemo(
+    () => detectScheduleConflicts(filteredEmployees, state.schedules, allCycleSlots),
+    [filteredEmployees, state.schedules, allCycleSlots]
+  );
+
+  const conflictByEmpDateMap = useMemo(() => {
+    const map = new Map<string, ScheduleConflictItem>();
+    for (const c of scheduleConflicts) {
+      map.set(`${c.employeeId}_${c.dateIso}`, c);
+    }
+    return map;
+  }, [scheduleConflicts]);
 
   // Radar de Cobertura Mínima por data ISO do ciclo quinzenal
   const dailyCoverageMap = useMemo(() => {
@@ -1083,7 +1123,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                 setImportError(null);
                 setIsImportModalOpen(true);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
             >
               <FileUp className="w-4 h-4" />
               <span>Importar Escala</span>
@@ -1094,23 +1134,67 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               onClick={() => {
                 onGenerateAutoSchedule(selectedYear, selectedMonth0);
                 setAutoGenBanner(
-                  `Escala Quinzenal de ${MONTH_NAMES[selectedMonth0]} / ${MONTH_NAMES[nextYm.monthIndex0]} gerada automaticamente respeitando regimes (12x36, 5x2, 6x1) e preservando folgas, férias e atestados!`
+                  `Escala de ${MONTH_NAMES[selectedMonth0]} / ${MONTH_NAMES[nextYm.monthIndex0]} gerada automaticamente respeitando regimes (12x36, 5x2, 6x1) e preservando folgas, férias e atestados!`
                 );
                 setTimeout(() => setAutoGenBanner(null), 5000);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Gerar Escala Quinzenal</span>
+              <span>Gerar Escala</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsConflictModalOpen(true)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                scheduleConflicts.length > 0
+                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-200'
+              }`}
+              title="Verificar conflitos de horários, interjornada e sobreposição de plantões"
+            >
+              <AlertTriangle
+                className={`w-4 h-4 ${
+                  scheduleConflicts.length > 0 ? 'text-amber-600' : 'text-emerald-600'
+                }`}
+              />
+              <span>
+                Conflitos ({scheduleConflicts.length})
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsAuditHistoryModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              title="Consultar histórico auditável de alterações na escala"
+            >
+              <History className="w-4 h-4 text-teal-600" />
+              <span>Histórico ({state.auditLogs?.length || 0})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsExcelCompactMode((prev) => !prev)}
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                isExcelCompactMode
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+              }`}
+              title="Alternar modo planilha compacta tipo Excel para ver mais colaboradores e dias simultaneamente"
+            >
+              <Table2 className="w-4 h-4 text-teal-500" />
+              <span>{isExcelCompactMode ? 'Grade Excel: Ativa' : 'Modo Planilha Excel'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleCopyWhatsAppSummary}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <Copy className="w-4 h-4 text-teal-400" />
-              <span>Copiar Resumo WhatsApp</span>
+              <span>WhatsApp</span>
             </button>
 
             <button
@@ -1119,7 +1203,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <Download className="w-4 h-4 text-slate-600" />
-              <span>CSV</span>
+              <span>CSV / Excel</span>
             </button>
 
             <button
@@ -1133,56 +1217,87 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
           </div>
         </div>
 
-        {/* Seletor Rápido das Quinzenas do Ciclo Ativo (Funciona para todos os meses do ano) */}
-        <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        {/* Seletor Rápido de Visualização Quinzenal e Mensal */}
+        <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-teal-600 shrink-0" />
             <span className="text-xs font-bold text-slate-700">
-              Período de {MONTH_NAMES[selectedMonth0]} / {MONTH_NAMES[nextYm.monthIndex0]}:
+              Visualização do Período:
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
             <button
               type="button"
               onClick={() => setPeriodViewMode('CYCLE_16_15_FULL')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                 periodViewMode === 'CYCLE_16_15_FULL'
                   ? 'bg-[#0f172a] text-white border-slate-900'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              Escala Completa ({MONTH_SHORT[selectedMonth0]} 16–{startDaysInMonth} +{' '}
+              Quinzenal Completa ({MONTH_SHORT[selectedMonth0]} 16–{startDaysInMonth} +{' '}
               {MONTH_SHORT[nextYm.monthIndex0]} 01–15)
             </button>
 
             <button
               type="button"
               onClick={() => setPeriodViewMode('FORTNIGHT_16_END')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                 periodViewMode === 'FORTNIGHT_16_END'
                   ? 'bg-[#0d9488] text-white border-teal-700'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              2ª Quinzena de {MONTH_NAMES[selectedMonth0]} (Dias 16 a {startDaysInMonth})
+              2ª Quinzena {MONTH_SHORT[selectedMonth0]} (Dias 16 a {startDaysInMonth})
             </button>
 
             <button
               type="button"
               onClick={() => setPeriodViewMode('FORTNIGHT_01_15')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                 periodViewMode === 'FORTNIGHT_01_15'
                   ? 'bg-indigo-600 text-white border-indigo-700'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              1ª Quinzena de {MONTH_NAMES[nextYm.monthIndex0]} (Dias 01 a 15)
+              1ª Quinzena {MONTH_SHORT[nextYm.monthIndex0]} (Dias 01 a 15)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPeriodViewMode('CALENDAR_MONTH')}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                periodViewMode === 'CALENDAR_MONTH'
+                  ? 'bg-teal-800 text-white border-teal-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Mês Inteiro {MONTH_SHORT[selectedMonth0]} (Dias 01 a {startDaysInMonth})
             </button>
           </div>
         </div>
 
-        {/* Banners de confirmação */}
+        {/* Banners de confirmação e Alerta de Conflitos */}
+        {scheduleConflicts.length > 0 && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Foram identificados <strong>{scheduleConflicts.length}</strong> alerta(s) de
+                sobreposição de plantão, interjornada ou conflito de permuta neste período.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsConflictModalOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0 cursor-pointer"
+            >
+              Inspecionar Conflitos
+            </button>
+          </div>
+        )}
+
         {autoGenBanner && (
           <div className="p-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-xs font-semibold flex items-center justify-between">
             <span className="flex items-center gap-2">
@@ -1216,7 +1331,23 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
         )}
 
         {/* Filtros Interativos Superiores */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3 border-t border-slate-100">
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+              Buscar Profissional
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={employeeSearchTerm}
+                onChange={(e) => setEmployeeSearchTerm(e.target.value)}
+                placeholder="Nome, cargo ou registro..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+              />
+            </div>
+          </div>
+
           <div>
             <label className="block text-[11px] font-bold text-slate-500 mb-1">
               Unidade / Sub-setor
@@ -1296,24 +1427,157 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
           </div>
         </div>
 
-        {/* Legenda Didática de Siglas */}
-        <div className="flex flex-wrap items-center gap-3 pt-2 text-xs">
-          <span className="font-bold text-slate-500">Legenda:</span>
-          {Object.values(SHIFT_STATUS_META).map((meta) => (
-            <div key={meta.code} className="inline-flex items-center gap-1.5">
-              <span
-                className={`w-6 h-5 rounded text-[11px] font-bold inline-flex items-center justify-center ${meta.bgClass} ${meta.textClass}`}
-              >
-                {meta.code}
-              </span>
-              <span className="text-slate-600 font-medium">{meta.shortLabel}</span>
-            </div>
-          ))}
+        {/* Legenda Didática de Siglas + Alternador de Visualização Mobile */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-bold text-slate-500">Legenda:</span>
+            {Object.values(SHIFT_STATUS_META).map((meta) => (
+              <div key={meta.code} className="inline-flex items-center gap-1.5">
+                <span
+                  className={`w-6 h-5 rounded text-[11px] font-bold inline-flex items-center justify-center ${meta.bgClass} ${meta.textClass}`}
+                >
+                  {meta.code}
+                </span>
+                <span className="text-slate-600 font-medium">{meta.shortLabel}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Alternador exclusivo para Celular (< 768px): Grade vs Cartões Mobile */}
+          <div className="flex md:hidden items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setMobileScheduleView('GRID')}
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                mobileScheduleView === 'GRID'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>Grade Completa</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileScheduleView('CARDS')}
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                mobileScheduleView === 'CARDS'
+                  ? 'bg-[#0d9488] text-white'
+                  : 'text-slate-600'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Cartões Mobile</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* Grade da Escala Quinzenal */}
-      <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+      {/* VISUALIZAÇÃO MOBILE PRÓPRIA EM CARTÕES (Quando ativada no celular) */}
+      {mobileScheduleView === 'CARDS' && (
+        <section className="md:hidden space-y-3 no-print">
+          {filteredEmployees.map((emp) => {
+            const unitName = getUnitName(emp.unitId);
+            let dCount = 0;
+            let nCount = 0;
+            let fCount = 0;
+            let bhCount = 0;
+            let absCount = 0;
+            for (const s of visibleSlots) {
+              const st = getCellForEmployeeSlot(emp, s).status;
+              if (st === 'D' || (st === 'TR' && emp.defaultShift === 'Diurno')) dCount++;
+              else if (st === 'N' || (st === 'TR' && emp.defaultShift === 'Noturno')) nCount++;
+              else if (st === 'F') fCount++;
+              else if (st === 'BH') bhCount++;
+              else if (st === 'AT' || st === 'FA' || st === 'FE') absCount++;
+            }
+
+            return (
+              <div
+                key={`mob-card-${emp.id}`}
+                className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenEmployeeModal(emp.id)}
+                    className="text-left min-w-0"
+                  >
+                    <p className="text-sm font-bold text-slate-900 truncate">{emp.name}</p>
+                    <p className="text-xs text-slate-500 truncate">
+                      {emp.role} · {unitName}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {REGIME_LABELS[emp.regime]} ({emp.workHours})
+                    </p>
+                  </button>
+                  <div className="flex flex-wrap items-center gap-1 shrink-0 text-[10px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                      D:{dCount}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                      N:{nCount}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                      F:{fCount}
+                    </span>
+                    {bhCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">
+                        BH:{bhCount}
+                      </span>
+                    )}
+                    {absCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">
+                        Aus:{absCount}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Grade responsiva de dias dentro do cartão mobile (sem corte lateral) */}
+                <div className="grid grid-cols-5 sm:grid-cols-8 gap-1.5 pt-2 border-t border-slate-100">
+                  {visibleSlots.map((slot) => {
+                    const cell = getCellForEmployeeSlot(emp, slot);
+                    const meta = SHIFT_STATUS_META[cell.status];
+                    const dateObj = new Date(slot.year, slot.monthIndex0, slot.day);
+                    const dow = dateObj.getDay();
+                    const conflict = conflictByEmpDateMap.get(`${emp.id}_${slot.isoDate}`);
+
+                    return (
+                      <button
+                        key={`mob-slot-${emp.id}-${slot.isoDate}`}
+                        type="button"
+                        onClick={() => openCellEditor(emp, slot)}
+                        className={`p-1.5 rounded-xl border text-center flex flex-col items-center justify-center transition-transform active:scale-95 ${
+                          conflict
+                            ? 'ring-2 ring-amber-500 border-amber-400 bg-amber-50/40'
+                            : 'border-slate-200 bg-slate-50/60'
+                        }`}
+                      >
+                        <span className="text-[10px] text-slate-500 font-semibold leading-none">
+                          {slot.shortDateLabel} · {WEEKDAY_SHORT[dow]}
+                        </span>
+                        <span
+                          className={`mt-1 w-7 h-6 rounded-md text-xs font-extrabold flex items-center justify-center ${meta.bgClass} ${meta.textClass}`}
+                        >
+                          {meta.code}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Grade da Escala (Estilo Planilha Excel no Computador e Grade Deslizante no Mobile) */}
+      <section
+        className={`bg-white rounded-2xl border border-slate-200 overflow-hidden ${
+          mobileScheduleView === 'CARDS' ? 'hidden md:block' : ''
+        }`}
+      >
         {filteredEmployees.length === 0 ? (
           <div className="p-10 text-center space-y-3">
             <p className="text-base font-bold text-slate-800">
@@ -1322,14 +1586,15 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
             <div className="flex justify-center gap-3">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  setEmployeeSearchTerm('');
                   onUpdateNav({
                     selectedUnitFilter: 'TODAS',
                     selectedShiftFilter: 'TODOS',
                     selectedRoleFilter: 'TODAS',
                     onlyUncoveredDaysInSchedule: false,
-                  })
-                }
+                  });
+                }}
                 className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer"
               >
                 Limpar Filtros
@@ -1353,39 +1618,64 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               onClick={() => onUpdateNav({ onlyUncoveredDaysInSchedule: false })}
               className="px-4 py-2 rounded-xl bg-[#0d9488] text-white text-xs font-semibold cursor-pointer"
             >
-              Ver Todos os Dias da Quinzena
+              Ver Todos os Dias do Período
             </button>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left print-table">
               <thead>
-                {/* Linha Superior Agrupada identificando os meses das 2 Quinzenas (sem repetir o mês em cada dia abaixo) */}
+                {/* Linha Superior Agrupada identificando os meses das Quinzenas ou Mês Calendário */}
                 <tr className="bg-slate-950 text-white border-b border-slate-800">
-                  <th className="sticky left-0 z-20 bg-slate-950 px-3.5 py-2 text-[11px] font-bold text-teal-400 border-r border-slate-800">
-                    {MONTH_NAMES[selectedMonth0]} / {MONTH_NAMES[nextYm.monthIndex0]}
+                  <th className="sticky left-0 z-20 bg-slate-950 px-3 py-1.5 text-[11px] font-bold text-teal-400 border-r border-slate-800">
+                    {periodViewMode === 'CALENDAR_MONTH'
+                      ? `${MONTH_NAMES[selectedMonth0]} / ${selectedYear}`
+                      : `${MONTH_NAMES[selectedMonth0]} / ${MONTH_NAMES[nextYm.monthIndex0]}`}
                   </th>
-                  {part1VisibleCount > 0 && (
+                  {periodViewMode === 'CALENDAR_MONTH' ? (
                     <th
-                      colSpan={part1VisibleCount}
-                      className="px-2 py-1.5 text-center text-[11px] font-bold tracking-wide text-teal-300 bg-teal-950/60 border-r-2 border-teal-500/60"
+                      colSpan={visibleSlots.length}
+                      className="px-2 py-1.5 text-center text-[11px] font-bold tracking-wide text-teal-300 bg-teal-950/60 border-r border-slate-800"
                     >
-                      2ª Quinzena de {MONTH_NAMES[selectedMonth0]} (Dias 16 a {startDaysInMonth})
+                      Mês Completo de {MONTH_NAMES[selectedMonth0]} de {selectedYear} (Dias 01 a{' '}
+                      {startDaysInMonth})
                     </th>
+                  ) : (
+                    <>
+                      {part1VisibleCount > 0 && (
+                        <th
+                          colSpan={part1VisibleCount}
+                          className="px-2 py-1.5 text-center text-[11px] font-bold tracking-wide text-teal-300 bg-teal-950/60 border-r-2 border-teal-500/60"
+                        >
+                          2ª Quinzena de {MONTH_NAMES[selectedMonth0]} (Dias 16 a{' '}
+                          {startDaysInMonth})
+                        </th>
+                      )}
+                      {part2VisibleCount > 0 && (
+                        <th
+                          colSpan={part2VisibleCount}
+                          className="px-2 py-1.5 text-center text-[11px] font-bold tracking-wide text-indigo-300 bg-indigo-950/60 border-r border-slate-800"
+                        >
+                          1ª Quinzena de {MONTH_NAMES[nextYm.monthIndex0]} (Dias 01 a 15)
+                        </th>
+                      )}
+                    </>
                   )}
-                  {part2VisibleCount > 0 && (
-                    <th
-                      colSpan={part2VisibleCount}
-                      className="px-2 py-1.5 text-center text-[11px] font-bold tracking-wide text-indigo-300 bg-indigo-950/60 border-r border-slate-800"
-                    >
-                      1ª Quinzena de {MONTH_NAMES[nextYm.monthIndex0]} (Dias 01 a 15)
-                    </th>
-                  )}
+                  <th
+                    colSpan={4}
+                    className="px-2 py-1.5 text-center text-[10px] font-bold tracking-wide text-slate-300 bg-slate-900 border-l border-slate-700"
+                  >
+                    Totais do Período
+                  </th>
                 </tr>
 
                 <tr className="bg-slate-900 text-white border-b border-slate-800">
-                  <th className="sticky left-0 z-20 bg-slate-900 px-3.5 py-3 min-w-[210px] max-w-[230px] text-xs font-bold tracking-tight border-r border-slate-800">
-                    Colaborador / Função / Unidade
+                  <th
+                    className={`sticky left-0 z-20 bg-slate-900 px-3 ${
+                      isExcelCompactMode ? 'py-1.5 min-w-[185px]' : 'py-2.5 min-w-[210px]'
+                    } max-w-[235px] text-xs font-bold tracking-tight border-r border-slate-800`}
+                  >
+                    Colaborador / Função / Setor
                   </th>
                   {visibleSlots.map((slot, idx) => {
                     const dateObj = new Date(slot.year, slot.monthIndex0, slot.day);
@@ -1404,19 +1694,21 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                     return (
                       <th
                         key={slot.isoDate}
-                        className={`px-1 py-2 text-center min-w-[36px] border-r border-slate-800 select-none ${
+                        className={`px-0.5 ${
+                          isExcelCompactMode ? 'py-1 min-w-[30px]' : 'py-2 min-w-[35px]'
+                        } text-center border-r border-slate-800 select-none ${
                           isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-400' : ''
                         } ${
                           isToday
                             ? 'bg-teal-600 text-white'
                             : isWeekend
                             ? 'bg-slate-800 text-amber-300'
-                            : slot.fortnightPart === 2
+                            : slot.fortnightPart === 2 && periodViewMode !== 'CALENDAR_MONTH'
                             ? 'bg-slate-900/90 text-indigo-200'
                             : 'text-slate-200'
                         }`}
                       >
-                        <div className="text-[10px] font-medium opacity-80">
+                        <div className="text-[9px] font-medium opacity-80 leading-none">
                           {WEEKDAY_SHORT[dow]}
                         </div>
                         <div className="text-xs font-bold tabular-nums leading-tight mt-0.5">
@@ -1425,34 +1717,80 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                       </th>
                     );
                   })}
+                  <th
+                    title="Total de Plantões (Diurnos + Noturnos + Permutas)"
+                    className="px-1.5 py-1.5 text-center text-[10px] font-extrabold text-teal-300 bg-slate-950 border-l border-slate-700 min-w-[34px]"
+                  >
+                    PL
+                  </th>
+                  <th
+                    title="Total de Folgas de Escala (F)"
+                    className="px-1.5 py-1.5 text-center text-[10px] font-extrabold text-slate-300 bg-slate-950 border-l border-slate-800 min-w-[32px]"
+                  >
+                    FG
+                  </th>
+                  <th
+                    title="Total de Folgas de Banco de Horas (BH)"
+                    className="px-1.5 py-1.5 text-center text-[10px] font-extrabold text-emerald-300 bg-slate-950 border-l border-slate-800 min-w-[32px]"
+                  >
+                    BH
+                  </th>
+                  <th
+                    title="Atestados, Faltas ou Férias no período"
+                    className="px-1.5 py-1.5 text-center text-[10px] font-extrabold text-amber-300 bg-slate-950 border-l border-slate-800 min-w-[34px]"
+                  >
+                    AUS
+                  </th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-slate-200">
                 {filteredEmployees.map((emp) => {
                   const unitName = getUnitName(emp.unitId);
+                  let workShiftsTotal = 0;
+                  let folgasTotal = 0;
+                  let bhTotal = 0;
+                  let absencesTotal = 0;
+
+                  for (const s of visibleSlots) {
+                    const st = getCellForEmployeeSlot(emp, s).status;
+                    if (st === 'D' || st === 'N' || st === 'TR') workShiftsTotal++;
+                    else if (st === 'F') folgasTotal++;
+                    else if (st === 'BH') bhTotal++;
+                    else if (st === 'AT' || st === 'FA' || st === 'FE') absencesTotal++;
+                  }
+
                   return (
-                    <tr key={emp.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr
+                      key={emp.id}
+                      className="hover:bg-teal-50/30 transition-colors group/row"
+                    >
                       {/* Coluna fixa à esquerda com nome clicável */}
-                      <td className="sticky left-0 z-10 bg-white px-3.5 py-2.5 border-r border-slate-200">
+                      <td
+                        className={`sticky left-0 z-10 bg-white group-hover/row:bg-teal-50/40 px-3 ${
+                          isExcelCompactMode ? 'py-1' : 'py-2'
+                        } border-r border-slate-200`}
+                      >
                         <button
                           type="button"
                           onClick={() => onOpenEmployeeModal(emp.id)}
                           className="text-left group cursor-pointer block w-full"
                         >
-                          <p className="text-xs font-bold text-slate-900 group-hover:text-teal-700 truncate">
+                          <p className="text-xs font-bold text-slate-900 group-hover:text-teal-700 truncate leading-tight">
                             {emp.name}
                           </p>
-                          <p className="text-[11px] text-slate-500 truncate">
+                          <p className="text-[10px] text-slate-500 truncate leading-tight">
                             {emp.role} · {unitName}
                           </p>
-                          <p className="text-[10px] text-slate-400 truncate">
-                            {REGIME_LABELS[emp.regime]} ({emp.workHours})
-                          </p>
+                          {!isExcelCompactMode && (
+                            <p className="text-[10px] text-slate-400 truncate leading-tight mt-0.5">
+                              {REGIME_LABELS[emp.regime]} ({emp.workHours})
+                            </p>
+                          )}
                         </button>
                       </td>
 
-                      {/* Células dos dias do ciclo quinzenal */}
+                      {/* Células dos dias */}
                       {visibleSlots.map((slot, idx) => {
                         const cell = getCellForEmployeeSlot(emp, slot);
                         const meta = SHIFT_STATUS_META[cell.status];
@@ -1465,25 +1803,49 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                           slot.fortnightPart === 2 &&
                           idx > 0 &&
                           visibleSlots[idx - 1]?.fortnightPart === 1;
+                        const conflict = conflictByEmpDateMap.get(
+                          `${emp.id}_${slot.isoDate}`
+                        );
 
                         return (
                           <td
                             key={slot.isoDate}
-                            className={`p-1 text-center border-r border-slate-100 ${
+                            className={`${
+                              isExcelCompactMode ? 'p-0.5' : 'p-1'
+                            } text-center border-r border-slate-200/80 ${
                               isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-500/40' : ''
-                            } ${isWeekend ? 'bg-slate-50/70' : ''}`}
+                            } ${
+                              conflict
+                                ? 'bg-amber-50'
+                                : isWeekend
+                                ? 'bg-slate-50/80'
+                                : ''
+                            }`}
                           >
                             <button
                               type="button"
                               onClick={() => openCellEditor(emp, slot)}
                               title={`${emp.name} — Dia ${slot.shortDateLabel}: ${meta.label}${
+                                conflict ? ` · ⚠️ ALERTA: ${conflict.description}` : ''
+                              }${
                                 hasUnitOverride && cell.unitOverrideId
                                   ? ` · Direcionado para ${getUnitName(cell.unitOverrideId)}`
                                   : ''
-                              }${cell.note ? ` (${cell.note})` : ''}`}
-                              className={`w-7 h-7 mx-auto rounded-lg text-[11px] font-bold flex items-center justify-center transition-transform active:scale-95 cursor-pointer relative ${meta.bgClass} ${meta.textClass}`}
+                              }${cell.note ? ` (${cell.note})` : ''}${
+                                cell.updatedBy ? ` · Alterado por ${cell.updatedBy}` : ''
+                              }`}
+                              className={`${
+                                isExcelCompactMode ? 'w-6 h-6 rounded-md text-[10px]' : 'w-7 h-7 rounded-lg text-[11px]'
+                              } mx-auto font-bold flex items-center justify-center transition-transform active:scale-95 cursor-pointer relative ${
+                                meta.bgClass
+                              } ${meta.textClass} ${
+                                conflict ? 'ring-2 ring-amber-500 ring-offset-1' : ''
+                              }`}
                             >
                               <span>{meta.code}</span>
+                              {conflict ? (
+                                <span className="w-2 h-2 rounded-full bg-amber-400 ring-1 ring-slate-950 absolute -top-0.5 -left-0.5" />
+                              ) : null}
                               {cell.extraHours && cell.extraHours > 0 ? (
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-300 absolute top-0.5 right-0.5" />
                               ) : cell.abonedHours && cell.abonedHours > 0 ? (
@@ -1495,22 +1857,46 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                                 <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 ring-1 ring-slate-900/40 absolute bottom-0.5 right-0.5" />
                               ) : null}
                             </button>
-                            {cell.extraHours && cell.extraHours > 0 ? (
-                              <div className="text-[9px] font-extrabold text-emerald-700 leading-none mt-0.5 tabular-nums">
-                                +{ cell.extraHours }h
-                              </div>
-                            ) : cell.abonedHours && cell.abonedHours > 0 ? (
-                              <div className="text-[8px] font-extrabold text-teal-700 leading-none mt-0.5">
-                                DECL
-                              </div>
-                            ) : cell.extraHours && cell.extraHours < 0 && cell.status !== 'BH' ? (
-                              <div className="text-[9px] font-extrabold text-red-600 leading-none mt-0.5 tabular-nums">
-                                {cell.extraHours}h
-                              </div>
-                            ) : null}
+                            {!isExcelCompactMode && (
+                              <>
+                                {cell.extraHours && cell.extraHours > 0 ? (
+                                  <div className="text-[9px] font-extrabold text-emerald-700 leading-none mt-0.5 tabular-nums">
+                                    +{cell.extraHours}h
+                                  </div>
+                                ) : cell.abonedHours && cell.abonedHours > 0 ? (
+                                  <div className="text-[8px] font-extrabold text-teal-700 leading-none mt-0.5">
+                                    DECL
+                                  </div>
+                                ) : cell.extraHours && cell.extraHours < 0 && cell.status !== 'BH' ? (
+                                  <div className="text-[9px] font-extrabold text-red-600 leading-none mt-0.5 tabular-nums">
+                                    {cell.extraHours}h
+                                  </div>
+                                ) : null}
+                              </>
+                            )}
                           </td>
                         );
                       })}
+
+                      {/* Colunas de Totais estilo Planilha Excel */}
+                      <td className="px-1.5 py-1 text-center text-xs font-extrabold text-teal-800 bg-teal-50/40 border-l border-slate-300 tabular-nums">
+                        {workShiftsTotal}
+                      </td>
+                      <td className="px-1.5 py-1 text-center text-xs font-bold text-slate-600 bg-slate-50/60 border-l border-slate-200 tabular-nums">
+                        {folgasTotal}
+                      </td>
+                      <td className="px-1.5 py-1 text-center text-xs font-bold text-emerald-700 bg-emerald-50/30 border-l border-slate-200 tabular-nums">
+                        {bhTotal}
+                      </td>
+                      <td
+                        className={`px-1.5 py-1 text-center text-xs font-bold border-l border-slate-200 tabular-nums ${
+                          absencesTotal > 0
+                            ? 'text-amber-800 bg-amber-50/60'
+                            : 'text-slate-400 bg-slate-50/30'
+                        }`}
+                      >
+                        {absencesTotal}
+                      </td>
                     </tr>
                   );
                 })}
@@ -1519,7 +1905,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               {/* RADAR DE COBERTURA MÍNIMA NO RODAPÉ */}
               <tfoot>
                 <tr className="bg-slate-100 border-t-2 border-slate-300 font-bold">
-                  <td className="sticky left-0 z-10 bg-slate-100 px-3.5 py-2.5 text-xs text-slate-800 border-r border-slate-300">
+                  <td className="sticky left-0 z-10 bg-slate-100 px-3 py-2 text-xs text-slate-800 border-r border-slate-300">
                     <div>Radar de Cobertura Mínima</div>
                     <div className="text-[10px] font-normal text-slate-500">
                       Toque no dia em vermelho para convocar folguista
@@ -1560,6 +1946,9 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                       </td>
                     );
                   })}
+                  <td colSpan={4} className="bg-slate-100 border-l border-slate-300 text-center text-[10px] text-slate-500 px-2">
+                    {filteredEmployees.length} prof.
+                  </td>
                 </tr>
               </tfoot>
             </table>
@@ -3020,6 +3409,228 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
           </div>
         </div>
       )}
+
+      {/* MODAL RADAR DE CONFLITOS DE HORÁRIOS E SOBREPOSIÇÃO DE PLANTÕES */}
+      {isConflictModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 md:p-6 overflow-y-auto no-print">
+          <div className="bg-white rounded-3xl max-w-3xl w-full border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[88vh] flex flex-col">
+            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 block">
+                    Auditoria Automática de Jornada Hospitalar
+                  </span>
+                  <h3 className="text-base md:text-lg font-extrabold text-white">
+                    Radar de Conflitos de Horários &amp; Sobreposição de Plantões ({scheduleConflicts.length})
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsConflictModalOpen(false)}
+                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3 flex-1">
+              {scheduleConflicts.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-2">
+                  <Check className="w-8 h-8 text-emerald-600 mx-auto" />
+                  <h4 className="text-sm font-extrabold text-emerald-950">
+                    Nenhum conflito de horário ou sobreposição detectado neste período!
+                  </h4>
+                  <p className="text-xs text-emerald-800 max-w-md mx-auto">
+                    Todos os colaboradores visíveis estão com descanso interjornada adequado, regimes 12x36 preservados e permutas (TR) consistentes.
+                  </p>
+                </div>
+              ) : (
+                scheduleConflicts.map((conf) => (
+                  <div
+                    key={conf.id}
+                    className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      conf.severity === 'ALTA'
+                        ? 'bg-red-50/70 border-red-200'
+                        : 'bg-amber-50/70 border-amber-200'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                            conf.severity === 'ALTA'
+                              ? 'bg-red-600 text-white'
+                              : 'bg-amber-500 text-white'
+                          }`}
+                        >
+                          {conf.severity === 'ALTA' ? 'Conflito Crítico' : 'Alerta de Jornada'}
+                        </span>
+                        <span className="text-xs font-extrabold text-slate-900">
+                          {conf.employeeName}
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          ({getUnitName(conf.unitId)})
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-800 tabular-nums">
+                          Dia {conf.shortDateLabel}
+                        </span>
+                      </div>
+                      <p className="text-xs font-bold text-slate-900">{conf.type}</p>
+                      <p className="text-xs text-slate-700">{conf.description}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const emp = state.employees.find((e) => e.id === conf.employeeId);
+                        const slot = visibleSlots.find((s) => s.isoDate === conf.dateIso);
+                        if (emp && slot) {
+                          setIsConflictModalOpen(false);
+                          openCellEditor(emp, slot);
+                        }
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer shrink-0"
+                    >
+                      Ajustar Dia {conf.shortDateLabel}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="bg-slate-50 border-t border-slate-200 px-5 py-3.5 flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setIsConflictModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                Fechar Radar de Conflitos
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL HISTÓRICO AUDITÁVEL DE ALTERAÇÕES DA ESCALA */}
+      {isAuditHistoryModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 md:p-6 overflow-y-auto no-print">
+          <div className="bg-white rounded-3xl max-w-3xl w-full border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[88vh] flex flex-col">
+            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 flex items-center justify-center shrink-0">
+                  <History className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-teal-300 block">
+                    Trilha de Auditoria Hospitalar
+                  </span>
+                  <h3 className="text-base md:text-lg font-extrabold text-white">
+                    Histórico de Alterações da Escala &amp; Lançamentos ({(state.auditLogs || []).length})
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAuditHistoryModalOpen(false)}
+                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-5 pt-4 pb-2 border-b border-slate-100">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={auditSearchFilter}
+                  onChange={(e) => setAuditSearchFilter(e.target.value)}
+                  placeholder="Filtrar histórico por colaborador, responsável, data ou ação..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-base md:text-xs font-semibold text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-2.5 flex-1">
+              {(() => {
+                const logs = (state.auditLogs || []).filter((log) => {
+                  if (!auditSearchFilter.trim()) return true;
+                  const q = auditSearchFilter.toLowerCase();
+                  return (
+                    (log.employeeName || '').toLowerCase().includes(q) ||
+                    (log.responsibleName || '').toLowerCase().includes(q) ||
+                    (log.details || '').toLowerCase().includes(q) ||
+                    (log.targetDate || '').toLowerCase().includes(q)
+                  );
+                });
+
+                if (logs.length === 0) {
+                  return (
+                    <div className="p-8 rounded-2xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-500">
+                      Nenhuma alteração registrada ainda para o filtro selecionado. Todas as edições de plantão, folgas, BH e atestados aparecem aqui com data, hora e responsável.
+                    </div>
+                  );
+                }
+
+                return logs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold">
+                          {log.actionType}
+                        </span>
+                        {log.employeeName && (
+                          <span className="text-xs font-extrabold text-slate-900">
+                            {log.employeeName}
+                          </span>
+                        )}
+                        {log.previousStatus && log.newStatus && (
+                          <span className="px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-900 text-[10px] font-extrabold">
+                            {log.previousStatus} → {log.newStatus}
+                          </span>
+                        )}
+                        {log.targetDate && (
+                          <span className="text-[11px] font-bold text-slate-600 tabular-nums">
+                            Data: {log.targetDate}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-700">{log.details}</p>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                        <span>
+                          Responsável: <strong className="text-slate-700">{log.responsibleName}</strong> ({ACCESS_ROLE_LABELS[log.responsibleRole] || log.responsibleRole})
+                        </span>
+                        <span>·</span>
+                        <span className="tabular-nums">
+                          {new Date(log.timestamp).toLocaleString('pt-BR')}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ));
+              })()}
+            </div>
+
+            <div className="bg-slate-50 border-t border-slate-200 px-5 py-3.5 flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setIsAuditHistoryModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                Fechar Histórico
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+

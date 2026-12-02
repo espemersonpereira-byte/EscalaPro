@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ACCESS_ROLE_LABELS,
+  AccessControlConfig,
+  AccessRole,
   EscalaProState,
   HospitalUnit,
   ManagerProfile,
@@ -39,6 +42,7 @@ interface SettingsPageProps {
   onDeleteAccount?: () => Promise<void> | void;
   onUpdateManagerAndUnits: (manager: ManagerProfile, units: HospitalUnit[]) => void;
   onUpdatePushConfig: (pushConfig: PushNotificationConfig) => void;
+  onUpdateAccessControl?: (updates: Partial<AccessControlConfig>) => void;
   onLoadDemoData: () => void;
   onOpenNewEmployeeForUnit?: (unitId: string) => void;
 }
@@ -50,6 +54,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onDeleteAccount,
   onUpdateManagerAndUnits,
   onUpdatePushConfig,
+  onUpdateAccessControl,
   onOpenNewEmployeeForUnit,
 }) => {
   const {
@@ -663,6 +668,95 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </button>
             </div>
           </section>
+
+          {/* PERMISSÕES, SEGURANÇA E CONTROLE DE ACESSO (RBAC) */}
+          {onUpdateAccessControl && (
+            <section className="bg-white rounded-2xl border border-slate-200 p-5 md:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="w-5 h-5 text-teal-600" />
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      Permissões e Perfis de Acesso (RBAC Auditável)
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Controle de acesso em 3 níveis (Administrador, Líder de Setor e Colaborador) validado na interface e no backend (/api/rbac/verify).
+                    </p>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-xs font-extrabold">
+                  Perfil Ativo:{' '}
+                  {ACCESS_ROLE_LABELS[state.accessControl?.activeViewRole || 'ADMINISTRADOR']}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {(
+                  [
+                    {
+                      roleKey: 'ADMINISTRADOR' as AccessRole,
+                      title: 'ADMINISTRADOR',
+                      desc: 'Acesso completo, gerenciamento de usuários, todos os setores, colaboradores, banco de horas e escalas.',
+                    },
+                    {
+                      roleKey: 'LIDER' as AccessRole,
+                      title: 'LÍDER DE SETOR',
+                      desc: 'Acesso administrativo restrito exclusivamente aos setores sob sua responsabilidade.',
+                    },
+                    {
+                      roleKey: 'COLABORADOR' as AccessRole,
+                      title: 'COLABORADOR',
+                      desc: 'Acesso somente leitura às próprias informações, escalas, ocorrências e registros autorizados.',
+                    },
+                  ]
+                ).map((item) => {
+                  const isCurrent =
+                    (state.accessControl?.activeViewRole || 'ADMINISTRADOR') === item.roleKey;
+                  return (
+                    <button
+                      key={item.roleKey}
+                      type="button"
+                      onClick={() =>
+                        onUpdateAccessControl({
+                          activeViewRole: item.roleKey,
+                          activeLeaderUnitIds:
+                            state.accessControl?.activeLeaderUnitIds &&
+                            state.accessControl.activeLeaderUnitIds.length > 0
+                              ? state.accessControl.activeLeaderUnitIds
+                              : state.units.map((u) => u.id),
+                          activeCollaboratorEmployeeId:
+                            state.accessControl?.activeCollaboratorEmployeeId ||
+                            state.employees.find((e) => e.active)?.id ||
+                            undefined,
+                        })
+                      }
+                      className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                        isCurrent
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                          : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold">{item.title}</span>
+                        {isCurrent && (
+                          <span className="px-2 py-0.5 rounded bg-teal-500 text-slate-950 text-[10px] font-extrabold">
+                            ATIVO
+                          </span>
+                        )}
+                      </div>
+                      <p
+                        className={`text-xs mt-1.5 leading-relaxed ${
+                          isCurrent ? 'text-slate-300' : 'text-slate-600'
+                        }`}
+                      >
+                        {item.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </form>
       )}
 

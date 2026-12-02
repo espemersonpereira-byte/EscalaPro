@@ -838,6 +838,312 @@ startxref
           </div>
         </div>
       </section>
+
+      {/* SEÇÃO 3: CENTRAL DE RELATÓRIOS EXECUTIVOS & DOCUMENTOS HOSPITALARES */}
+      <section className="bg-white rounded-2xl border border-slate-200 p-5 md:p-6 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div>
+            <span className="text-xs font-bold text-teal-700 uppercase tracking-wider">
+              Auditoria, RH &amp; Coordenação Hospitalar
+            </span>
+            <h2 className="text-lg font-bold text-slate-900 mt-0.5">
+              Central de Relatórios Executivos e Documentos (Excel/CSV, WhatsApp e A4)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Gere relatórios completos e legíveis com dados reais de faltas, atrasos, banco de horas, cobertura por setor e histórico individual auditável.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Relatório 1: Faltas, Atrasos e Atestados */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <span className="px-2.5 py-0.5 rounded-md bg-red-100 text-red-800 text-[10px] font-extrabold">
+                ABSENTEÍSMO &amp; ATESTADOS
+              </span>
+              <h3 className="text-sm font-bold text-slate-900">
+                Relatório de Faltas, Atrasos e Atestados
+              </h3>
+              <p className="text-xs text-slate-600">
+                Lista todas as faltas (FA), atestados médicos (AT), CID, atrasos e declarações de horas com data, colaborador, motivo e responsável.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const headers = [
+                  'Colaborador',
+                  'Matricula',
+                  'Funcao',
+                  'Setor_Unidade',
+                  'Tipo_Ocorrencia',
+                  'Data_Inicio',
+                  'Data_Termino',
+                  'Dias',
+                  'CID',
+                  'Horario_Previsto',
+                  'Horario_Realizado',
+                  'Impacto_Horas',
+                  'Motivo_Observacao',
+                  'Responsavel_Lancamento',
+                  'Data_Hora_Registro',
+                ];
+                const rows: string[] = [];
+                state.employees
+                  .filter((e) => e.active)
+                  .forEach((emp) => {
+                    const unitName = state.units.find((u) => u.id === emp.unitId)?.name || '';
+                    (emp.history || [])
+                      .filter((r) =>
+                        ['FALTA', 'ATESTADO', 'DECLARACAO_HORAS', 'BANCO_HORAS', 'FERIAS'].includes(
+                          r.type
+                        )
+                      )
+                      .forEach((rec) => {
+                        rows.push(
+                          [
+                            `"${emp.name.replace(/"/g, '""')}"`,
+                            `"${emp.registrationNumber || ''}"`,
+                            `"${emp.role.replace(/"/g, '""')}"`,
+                            `"${unitName.replace(/"/g, '""')}"`,
+                            `"${rec.type}"`,
+                            `"${rec.startDate}"`,
+                            `"${rec.endDate || rec.startDate}"`,
+                            rec.daysCount || 1,
+                            `"${rec.cid || ''}"`,
+                            `"${rec.plannedStartTime ? `${rec.plannedStartTime}-${rec.plannedEndTime}` : emp.workHours}"`,
+                            `"${rec.actualStartTime ? `${rec.actualStartTime}-${rec.actualEndTime}` : ''}"`,
+                            rec.hoursDuration ?? 0,
+                            `"${(rec.reason || '').replace(/"/g, '""')}"`,
+                            `"${(rec.registeredBy || state.manager.name || 'Gestor').replace(/"/g, '""')}"`,
+                            `"${rec.createdAt || ''}"`,
+                          ].join(';')
+                        );
+                      });
+                  });
+                const csv = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `relatorio-faltas-atrasos-atestados-${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Baixar Relatório (.CSV)</span>
+            </button>
+          </div>
+
+          {/* Relatório 2: Banco de Horas Auditável */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <span className="px-2.5 py-0.5 rounded-md bg-violet-100 text-violet-800 text-[10px] font-extrabold">
+                BANCO DE HORAS AUDITÁVEL
+              </span>
+              <h3 className="text-sm font-bold text-slate-900">
+                Relatório de Banco de Horas &amp; Prorrogações
+              </h3>
+              <p className="text-xs text-slate-600">
+                Exporta saldos atuais e todo o extrato de prorrogações (+BH), folgas BH, declarações e ajustes autorizados por colaborador.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const headers = [
+                  'Colaborador',
+                  'Funcao',
+                  'Setor_Unidade',
+                  'Jornada_Regime',
+                  'Saldo_Atual_BH_Horas',
+                  'Total_Ocorrencias_BH',
+                  'Ultimo_Lancamento',
+                  'Responsavel',
+                ];
+                const rows = state.employees
+                  .filter((e) => e.active)
+                  .map((emp) => {
+                    const unitName = state.units.find((u) => u.id === emp.unitId)?.name || '';
+                    const bhRecs = (emp.history || []).filter((r) =>
+                      ['BANCO_HORAS', 'HORA_EXTRA', 'DECLARACAO_HORAS'].includes(r.type)
+                    );
+                    const lastRec = bhRecs[0];
+                    return [
+                      `"${emp.name.replace(/"/g, '""')}"`,
+                      `"${emp.role.replace(/"/g, '""')}"`,
+                      `"${unitName.replace(/"/g, '""')}"`,
+                      `"${REGIME_LABELS[emp.regime]} (${emp.workHours})"`,
+                      String(emp.hourBankBalance).replace('.', ','),
+                      bhRecs.length,
+                      `"${lastRec ? `${lastRec.startDate}: ${lastRec.reason}` : 'Sem lançamentos'}".replace(/"/g, '""')`,
+                      `"${lastRec?.registeredBy || state.manager.name || 'Gestor'}"`,
+                    ].join(';');
+                  });
+                const csv = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `relatorio-banco-de-horas-${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Baixar Banco de Horas (.CSV)</span>
+            </button>
+          </div>
+
+          {/* Relatório 3: Relatório por Setor / Dimensionamento */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <span className="px-2.5 py-0.5 rounded-md bg-teal-100 text-teal-800 text-[10px] font-extrabold">
+                RELATÓRIO POR SETOR
+              </span>
+              <h3 className="text-sm font-bold text-slate-900">
+                Dimensionamento e Cobertura por Setor
+              </h3>
+              <p className="text-xs text-slate-600">
+                Consolidado por unidade hospitalar com quadro ativo, meta mínima diurna/noturna, distribuição por função e saldo de horas do setor.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const headers = [
+                  'Setor_Unidade',
+                  'Modo_Funcionamento',
+                  'Meta_Minima_Diurno',
+                  'Meta_Minima_Noturno',
+                  'Total_Colaboradores_Ativos',
+                  'Total_Diurno',
+                  'Total_Noturno',
+                  'Saldo_Acumulado_BH_Setor',
+                ];
+                const rows = state.units.map((u) => {
+                  const unitEmps = state.employees.filter((e) => e.active && e.unitId === u.id);
+                  const dayCount = unitEmps.filter((e) => e.defaultShift === 'Diurno').length;
+                  const nightCount = unitEmps.filter((e) => e.defaultShift === 'Noturno').length;
+                  const totalBh = unitEmps.reduce(
+                    (acc, e) => acc + (Number(e.hourBankBalance) || 0),
+                    0
+                  );
+                  return [
+                    `"${u.name.replace(/"/g, '""')}"`,
+                    `"${u.shiftMode}"`,
+                    u.minStaffDay,
+                    u.minStaffNight,
+                    unitEmps.length,
+                    dayCount,
+                    nightCount,
+                    String(Math.round(totalBh * 100) / 100).replace('.', ','),
+                  ].join(';');
+                });
+                const csv = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `relatorio-por-setor-${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Baixar Relatório Setorial (.CSV)</span>
+            </button>
+          </div>
+
+          {/* Relatório 4: Histórico Individual Completo dos Colaboradores */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
+            <div className="space-y-1.5">
+              <span className="px-2.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-extrabold">
+                PRONTUÁRIO &amp; HISTÓRICO
+              </span>
+              <h3 className="text-sm font-bold text-slate-900">
+                Histórico Individual de Colaboradores
+              </h3>
+              <p className="text-xs text-slate-600">
+                Exporta a ficha cadastral completa e todo o histórico cronológico de ocorrências, folgas, férias e atestados de toda a equipe.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const headers = [
+                  'ID_Colaborador',
+                  'Nome_Completo',
+                  'Matricula_Registro',
+                  'Cargo_Funcao',
+                  'Unidade_Setor',
+                  'Turno_Padrao',
+                  'Horario_Trabalho',
+                  'Regime_Jornada',
+                  'Saldo_BH',
+                  'Qtd_Folgas',
+                  'Qtd_Atestados',
+                  'Qtd_Faltas',
+                  'Qtd_Ferias',
+                  'Total_Registros_Historico',
+                ];
+                const rows = state.employees
+                  .filter((e) => e.active)
+                  .map((emp) => {
+                    const unitName = state.units.find((u) => u.id === emp.unitId)?.name || '';
+                    const hist = emp.history || [];
+                    const folgas = hist.filter((h) => h.type === 'FOLGA').length;
+                    const atestados = hist.filter((h) => h.type === 'ATESTADO').length;
+                    const faltas = hist.filter((h) => h.type === 'FALTA').length;
+                    const ferias = hist.filter((h) => h.type === 'FERIAS').length;
+                    return [
+                      `"${emp.id}"`,
+                      `"${emp.name.replace(/"/g, '""')}"`,
+                      `"${emp.registrationNumber || ''}"`,
+                      `"${emp.role.replace(/"/g, '""')}"`,
+                      `"${unitName.replace(/"/g, '""')}"`,
+                      `"${emp.defaultShift}"`,
+                      `"${emp.workHours}"`,
+                      `"${REGIME_LABELS[emp.regime]}"`,
+                      String(emp.hourBankBalance).replace('.', ','),
+                      folgas,
+                      atestados,
+                      faltas,
+                      ferias,
+                      hist.length,
+                    ].join(';');
+                  });
+                const csv = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `historico-individual-colaboradores-${new Date().toISOString().slice(0, 10)}.csv`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Baixar Histórico Individual (.CSV)</span>
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
+

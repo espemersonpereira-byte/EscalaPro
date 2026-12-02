@@ -11,7 +11,9 @@ import {
   WORK_HOURS_PRESETS,
 } from '../types';
 import {
+  buildFortnightCycleSlots,
   calculateLeaveAndNextShift,
+  computeRegimeShiftForDay,
   expandIsoDateRange,
   formatDateWithWeekdayPtBr,
   formatDecimalHoursPtBr,
@@ -110,6 +112,10 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   const [avatarBase64, setAvatarBase64] = useState<string>(
     employee?.avatarBase64 || ''
   );
+  const [phone, setPhone] = useState<string>(employee?.phone || '');
+  const [email, setEmail] = useState<string>(employee?.email || '');
+  const [admissionDate, setAdmissionDate] = useState<string>(employee?.admissionDate || '');
+  const [sectorNotes, setSectorNotes] = useState<string>(employee?.sectorNotes || '');
 
   // Estado para Marcar Folga
   const [folgaDate, setFolgaDate] = useState(todayIso);
@@ -282,6 +288,10 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
       avatarBase64: avatarBase64 || undefined,
       active: true,
       history: employee?.history || [],
+      phone: phone.trim() || undefined,
+      email: email.trim() || undefined,
+      admissionDate: admissionDate.trim() || undefined,
+      sectorNotes: sectorNotes.trim() || undefined,
     };
 
     onSaveEmployee(
@@ -1556,6 +1566,60 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
               </div>
             </div>
 
+            {/* Dados Complementares Cadastrais & Profissionais */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Telefone / WhatsApp (opcional)
+                </label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Ex: (11) 99999-0000"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  E-mail Institucional / Pessoal (opcional)
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="colaborador@hospital.com"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Data de Admissão (opcional)
+                </label>
+                <input
+                  type="date"
+                  value={admissionDate}
+                  onChange={(e) => setAdmissionDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Observações do Setor / Restrições ou Preferências de Plantão (opcional)
+              </label>
+              <input
+                type="text"
+                value={sectorNotes}
+                onChange={(e) => setSectorNotes(e.target.value)}
+                placeholder="Ex: Apoio na Farmácia Satélite UTI, preferência por plantões pares, treinamento concluído..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+              />
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200">
               {!isNew && onDeleteEmployee ? (
                 <button
@@ -1592,13 +1656,90 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
             </div>
           </form>
 
+          {/* Resumo da Escala do Colaborador no Ciclo Quinzenal Atual */}
+          {!isNew && employee && (() => {
+            const cycleYear = now.getDate() < 16
+              ? (now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear())
+              : now.getFullYear();
+            const cycleMonth0 = now.getDate() < 16
+              ? (now.getMonth() === 0 ? 11 : now.getMonth() - 1)
+              : now.getMonth();
+            const slots = buildFortnightCycleSlots(cycleYear, cycleMonth0, 'CYCLE_16_15_FULL');
+
+            let countD = 0;
+            let countN = 0;
+            let countF = 0;
+            let countBH = 0;
+            let countAT = 0;
+            let countFA = 0;
+            let countFE = 0;
+
+            slots.forEach((slot) => {
+              const st =
+                state.schedules[slot.ymKey]?.[employee.id]?.[slot.day]?.status ||
+                computeRegimeShiftForDay(employee, slot.year, slot.monthIndex0, slot.day);
+              if (st === 'D' || st === 'TR') countD++;
+              else if (st === 'N') countN++;
+              else if (st === 'F') countF++;
+              else if (st === 'BH') countBH++;
+              else if (st === 'AT') countAT++;
+              else if (st === 'FA') countFA++;
+              else if (st === 'FE') countFE++;
+            });
+
+            return (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">
+                      Resumo de Escala no Ciclo Quinzenal Atual (16 a 15)
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Contagem consolidada de plantões, folgas, banco de horas e ausências deste colaborador
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-center">
+                  <div className="p-2 rounded-xl bg-white border border-slate-200">
+                    <span className="text-[10px] font-bold text-teal-700 block">Diurnos (D)</span>
+                    <span className="text-sm font-extrabold text-slate-900 tabular-nums">{countD}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200">
+                    <span className="text-[10px] font-bold text-indigo-700 block">Noturnos (N)</span>
+                    <span className="text-sm font-extrabold text-slate-900 tabular-nums">{countN}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200">
+                    <span className="text-[10px] font-bold text-slate-600 block">Folgas (F)</span>
+                    <span className="text-sm font-extrabold text-slate-900 tabular-nums">{countF}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200">
+                    <span className="text-[10px] font-bold text-violet-700 block">Banco (BH)</span>
+                    <span className="text-sm font-extrabold text-violet-900 tabular-nums">{countBH}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200">
+                    <span className="text-[10px] font-bold text-amber-700 block">Atestados (AT)</span>
+                    <span className="text-sm font-extrabold text-amber-800 tabular-nums">{countAT}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200">
+                    <span className="text-[10px] font-bold text-red-700 block">Faltas (FA)</span>
+                    <span className="text-sm font-extrabold text-red-700 tabular-nums">{countFA}</span>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-slate-200">
+                    <span className="text-[10px] font-bold text-cyan-700 block">Férias (FE)</span>
+                    <span className="text-sm font-extrabold text-cyan-800 tabular-nums">{countFE}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Histórico Cronológico Completo do Colaborador */}
           {!isNew && (
             <div className="pt-4 border-t border-slate-200 space-y-3">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Clock className="w-4 h-4 text-teal-600" />
                 <span>
-                  Histórico de Folgas, Faltas, Atestados, Férias, Trocas e Horas Extras (
+                  Histórico Auditável de Folgas, Faltas, Atestados, Férias, Trocas e Horas Extras (
                   {employee.history.length})
                 </span>
               </h3>
@@ -1665,6 +1806,22 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                             );
                           })()}
                           <p className="text-xs text-slate-700">{rec.reason}</p>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span>
+                              Responsável pelo lançamento:{' '}
+                              <strong className="text-slate-700">
+                                {rec.registeredBy || state.manager.name || 'Gestor Responsável'}
+                              </strong>
+                            </span>
+                            {rec.createdAt && (
+                              <>
+                                <span>·</span>
+                                <span className="tabular-nums">
+                                  {new Date(rec.createdAt).toLocaleString('pt-BR')}
+                                </span>
+                              </>
+                            )}
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">

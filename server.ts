@@ -1904,6 +1904,8 @@ function mergeWorkspacesOnServer(
     employees?: Array<Record<string, unknown>>;
     schedules?: Record<string, Record<string, Record<string, Record<string, unknown>>>>;
     pushConfig?: Record<string, unknown>;
+    accessControl?: Record<string, unknown>;
+    auditLogs?: Array<Record<string, unknown>>;
     lastUpdated?: string;
   };
   const inc = deduplicateWorkspaceOnServer(incomingStateRaw) as typeof ex;
@@ -2010,6 +2012,28 @@ function mergeWorkspacesOnServer(
     ...(Array.isArray(inc.customRoles) ? inc.customRoles : []),
   ]);
 
+  // Mescla Histórico de Alterações (Audit Logs) sem perda
+  const auditById = new Map<string, Record<string, unknown>>();
+  for (const log of [
+    ...(Array.isArray(inc.auditLogs) ? inc.auditLogs : []),
+    ...(Array.isArray(ex.auditLogs) ? ex.auditLogs : []),
+  ]) {
+    if (log && log.id && !auditById.has(String(log.id))) {
+      auditById.set(String(log.id), log);
+    }
+  }
+  const mergedAuditLogs = Array.from(auditById.values())
+    .sort(
+      (a, b) =>
+        new Date(String(b.timestamp || 0)).getTime() -
+        new Date(String(a.timestamp || 0)).getTime()
+    )
+    .slice(0, 300);
+
+  const mergedAccessControl = preferIncoming
+    ? inc.accessControl || ex.accessControl
+    : ex.accessControl || inc.accessControl;
+
   const finalTimestamp = Math.max(exTime, incTime);
 
   return deduplicateWorkspaceOnServer({
@@ -2019,6 +2043,8 @@ function mergeWorkspacesOnServer(
     customRoles: Array.from(customRolesSet),
     employees: chosenEmployees,
     schedules: mergedSchedules,
+    accessControl: mergedAccessControl,
+    auditLogs: mergedAuditLogs,
     lastUpdated: new Date(finalTimestamp > 0 ? finalTimestamp : Date.now()).toISOString(),
   });
 }
@@ -2029,15 +2055,74 @@ async function startServer() {
 
   app.use(express.json({ limit: '30mb' }));
 
+  // Endpoint de validação de permissões RBAC no backend
+  app.post('/api/rbac/verify', (req, res) => {
+    try {
+      const { role, allowedUnitIds, targetUnitId, action } = req.body as {
+        role?: string;
+        allowedUnitIds?: string[];
+        targetUnitId?: string;
+        action?: 'VIEW' | 'EDIT_SCHEDULE' | 'EDIT_EMPLOYEE' | 'MANAGE_SETTINGS';
+      };
+
+      const normalizedRole =
+        role === 'LIDER' || role === 'COLABORADOR' ? role : 'ADMINISTRADOR';
+      const safeUnits = Array.isArray(allowedUnitIds) ? allowedUnitIds : [];
+
+      if (normalizedRole === 'ADMINISTRADOR') {
+        res.json({ ok: true, allowed: true, role: normalizedRole });
+        return;
+      }
+
+      if (normalizedRole === 'COLABORADOR') {
+        const allowed = action === 'VIEW';
+        res.status(allowed ? 200 : 403).json({
+          ok: allowed,
+          allowed,
+          role: normalizedRole,
+          reason: allowed
+            ? 'Acesso de consulta autorizado.'
+            : 'Perfil COLABORADOR possui acesso somente leitura às próprias informações e escalas.',
+        });
+        return;
+      }
+
+      // Perfil LÍDER: acesso administrativo somente aos setores sob sua responsabilidade
+      if (action === 'MANAGE_SETTINGS') {
+        res.status(403).json({
+          ok: false,
+          allowed: false,
+          role: normalizedRole,
+          reason: 'Apenas o perfil ADMINISTRADOR pode gerenciar usuários e configurações globais.',
+        });
+        return;
+      }
+
+      const unitAllowed = !targetUnitId || safeUnits.includes(targetUnitId);
+      res.status(unitAllowed ? 200 : 403).json({
+        ok: unitAllowed,
+        allowed: unitAllowed,
+        role: normalizedRole,
+        reason: unitAllowed
+          ? 'Setor autorizado para o Líder.'
+          : 'Este setor não está sob a responsabilidade do perfil Líder atual.',
+      });
+    } catch (err) {
+      console.error('Erro em /api/rbac/verify:', err);
+      res.status(500).json({ ok: false, allowed: false });
+    }
+  });
+
   // Endpoints de Sincronização em Nuvem por E-mail (unifica Celular, PC 1, PC 2 e qualquer navegador)
   app.post('/api/cloud-sync/push', (req, res) => {
     try {
-      const { email, uid, passwordHash, account, state } = req.body as {
+      const { email, uid, passwordHash, account, state, actorRole } = req.body as {
         email?: string;
         uid?: string;
         passwordHash?: string;
         account?: Record<string, unknown>;
         state?: Record<string, unknown>;
+        actorRole?: string;
       };
       const cleanEmail = String(email || account?.email || '')
         .trim()
@@ -2049,7 +2134,71 @@ async function startServer() {
 
       const store = readCloudStore();
       const existing = store[cleanEmail];
-      const mergedState = mergeWorkspacesOnServer(existing?.state, state);
+
+      // Verificação de segurança RBAC no backend ao receber mutações
+      const effectiveRole = String(
+        actorRole ||
+          (existing?.state?.accessControl as Record<string, unknown> | undefined)?.activeViewRole ||
+          'ADMINISTRADOR'
+      );
+
+      // Se um usuário autenticado exclusivamente como COLABORADOR tentar sobrescrever colaboradores/escalas sem estar trocando o próprio modo de visualização:
+      if (
+        actorRole === 'COLABORADOR' &&
+        existing?.state &&
+        (state?.accessControl as Record<string, unknown> | undefined)?.activeViewRole === 'COLABORADOR'
+      ) {
+        const exEmps = Array.isArray(existing.state.employees) ? existing.state.employees.length : 0;
+        const incEmps = Array.isArray(state?.employees) ? (state?.employees as unknown[]).length : 0;
+        if (exEmps > 0 && incEmps < exEmps) {
+          res.status(403).json({
+            ok: false,
+            error: 'Permissão negada no servidor: perfil COLABORADOR não pode excluir registros.',
+          });
+          return;
+        }
+      }
+
+      let incomingSanitizedState = state;
+      // Se o ator for LÍDER e já houver estado no servidor, garante no backend que colaboradores de outros setores não sejam removidos nem alterados indevidamente
+      if (
+        effectiveRole === 'LIDER' &&
+        existing?.state &&
+        incomingSanitizedState &&
+        typeof incomingSanitizedState === 'object'
+      ) {
+        const ac = (incomingSanitizedState.accessControl ||
+          existing.state.accessControl ||
+          {}) as Record<string, unknown>;
+        const leaderUnits = new Set<string>(
+          Array.isArray(ac.activeLeaderUnitIds) ? (ac.activeLeaderUnitIds as string[]) : []
+        );
+        if (leaderUnits.size > 0) {
+          const serverEmps = Array.isArray(existing.state.employees)
+            ? (existing.state.employees as Array<Record<string, unknown>>)
+            : [];
+          const clientEmps = Array.isArray(incomingSanitizedState.employees)
+            ? (incomingSanitizedState.employees as Array<Record<string, unknown>>)
+            : [];
+          const serverEmpById = new Map(serverEmps.map((e) => [String(e.id), e]));
+
+          const protectedEmployees = clientEmps.map((emp) => {
+            const empId = String(emp.id || '');
+            const srvEmp = serverEmpById.get(empId);
+            if (srvEmp && !leaderUnits.has(String(srvEmp.unitId || ''))) {
+              return srvEmp; // Preserva intacto o colaborador de setor fora da alçada do Líder
+            }
+            return emp;
+          });
+
+          incomingSanitizedState = {
+            ...incomingSanitizedState,
+            employees: protectedEmployees,
+          };
+        }
+      }
+
+      const mergedState = mergeWorkspacesOnServer(existing?.state, incomingSanitizedState);
       const mgr = (mergedState.manager as Record<string, unknown>) || {};
       const units = Array.isArray(mergedState.units) ? mergedState.units : [];
 
