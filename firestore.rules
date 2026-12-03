@@ -96,7 +96,7 @@ service cloud.firestore {
         data.ownerId == request.auth.uid &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         data.shiftMode is string && data.shiftMode.size() >= 2 && data.shiftMode.size() <= 20 &&
-        (data.shiftMode == '24H' || data.shiftMode == 'DIURNO' || data.shiftMode == 'NOTURNO') &&
+        (data.shiftMode == '24H' || data.shiftMode == 'DIURNO' || data.shiftMode == 'NOTURNO' || data.shiftMode == 'SEG_SEX') &&
         data.minStaffDay is int && data.minStaffDay >= 0 && data.minStaffDay <= 500 &&
         data.minStaffNight is int && data.minStaffNight >= 0 && data.minStaffNight <= 500 &&
         data.createdAt is timestamp &&

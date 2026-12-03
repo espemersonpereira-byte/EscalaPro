@@ -196,7 +196,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       if (u.id !== unitId) return u;
       const updated = { ...u, [field]: value };
       if (field === 'shiftMode') {
-        if (value === 'DIURNO') updated.minStaffNight = 0;
+        if (value === 'DIURNO' || value === 'SEG_SEX') updated.minStaffNight = 0;
         if (value === 'NOTURNO') updated.minStaffDay = 0;
       }
       return updated;
@@ -526,21 +526,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     {!units.some((u) => u.name.trim().toLowerCase() === 'recebimento') && (
                       <button
                         type="button"
-                        onClick={() => handleQuickAddPresetUnit('Recebimento', 'DIURNO')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 text-xs font-bold cursor-pointer"
+                        onClick={() => handleQuickAddPresetUnit('Recebimento', 'SEG_SEX')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>+ Recebimento</span>
+                        <Plus className="w-3.5 h-3.5 text-teal-700" />
+                        <span>+ Recebimento (Seg a Sex)</span>
                       </button>
                     )}
                     {!units.some((u) => u.name.trim().toLowerCase() === 'almoxarifado') && (
                       <button
                         type="button"
-                        onClick={() => handleQuickAddPresetUnit('Almoxarifado', 'DIURNO')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300 text-xs font-bold cursor-pointer"
+                        onClick={() => handleQuickAddPresetUnit('Almoxarifado', 'SEG_SEX')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>+ Almoxarifado</span>
+                        <Plus className="w-3.5 h-3.5 text-teal-700" />
+                        <span>+ Almoxarifado (Seg a Sex)</span>
                       </button>
                     )}
                     <button
@@ -588,10 +588,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               onChange={(e) =>
                                 handleUnitChange(u.id, 'shiftMode', e.target.value as UnitShiftMode)
                               }
-                              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                              className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
                             >
                               <option value="24H">24h (Diurno + Noturno)</option>
-                              <option value="DIURNO">Apenas Diurno</option>
+                              <option value="DIURNO">Apenas Diurno (Todos os dias)</option>
+                              <option value="SEG_SEX">Segunda a Sexta (Diurno 5x2)</option>
                               <option value="NOTURNO">Apenas Noturno</option>
                             </select>
                           </div>
@@ -609,7 +610,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               onChange={(e) =>
                                 handleUnitChange(u.id, 'minStaffDay', Number(e.target.value))
                               }
-                              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900 tabular-nums disabled:bg-slate-100"
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums disabled:bg-slate-100"
                             />
                           </div>
 
@@ -621,12 +622,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               type="number"
                               min={0}
                               max={30}
-                              disabled={u.shiftMode === 'DIURNO'}
+                              disabled={u.shiftMode === 'DIURNO' || u.shiftMode === 'SEG_SEX'}
                               value={u.minStaffNight}
                               onChange={(e) =>
                                 handleUnitChange(u.id, 'minStaffNight', Number(e.target.value))
                               }
-                              className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900 tabular-nums disabled:bg-slate-100"
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums disabled:bg-slate-100"
                             />
                           </div>
 

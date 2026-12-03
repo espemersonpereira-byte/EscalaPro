@@ -8,6 +8,7 @@ import {
   ScheduleCellData,
   SHIFT_STATUS_META,
   ShiftStatus,
+  UNIT_SHIFT_MODE_LABELS,
 } from '../types';
 import {
   computeRegimeShiftForDay,
@@ -139,6 +140,52 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       }
     }
 
+    const getUnitRequirementsOnSelectedDate = (unit: HospitalUnit) => {
+      const dow = new Date(year, monthIndex0, day).getDay();
+      const isWeekend = dow === 0 || dow === 6;
+      const baseUnitEmployees = activeEmployees.filter((e) => e.unitId === unit.id);
+      const isEffectiveSegSex =
+        unit.shiftMode === 'SEG_SEX' ||
+        (baseUnitEmployees.length > 0 && baseUnitEmployees.every((e) => e.regime === '5x2'));
+
+      if (isEffectiveSegSex && isWeekend) {
+        return {
+          dayNeeded: 0,
+          nightNeeded: 0,
+          operatesDay: true,
+          operatesNight: false,
+          isWeekendClosed: true,
+          isEffectiveSegSex,
+        };
+      }
+
+      const operatesDay = unit.shiftMode !== 'NOTURNO';
+      const operatesNight =
+        unit.shiftMode !== 'DIURNO' && unit.shiftMode !== 'SEG_SEX' && !isEffectiveSegSex;
+
+      // Colaboradores 5x2 deste setor que não trabalham no setor neste dia (folga F, BH, FE ou remanejados para outro setor) não geram falso alerta de déficit
+      const nonWorking5x2InUnitCount = baseUnitEmployees.filter((e) => {
+        if (e.regime !== '5x2') return false;
+        const effUnit = getEmployeeUnitOnDate(e, year, monthIndex0, day);
+        if (effUnit !== unit.id) return true;
+        const st = getEmployeeStatusOnDate(e, year, monthIndex0, day);
+        return st === 'F' || st === 'BH' || st === 'FE';
+      }).length;
+
+      const rawDayNeeded = operatesDay ? unit.minStaffDay : 0;
+      const dayNeeded = Math.max(0, rawDayNeeded - nonWorking5x2InUnitCount);
+      const nightNeeded = operatesNight ? unit.minStaffNight : 0;
+
+      return {
+        dayNeeded,
+        nightNeeded,
+        operatesDay,
+        operatesNight,
+        isWeekendClosed: false,
+        isEffectiveSegSex,
+      };
+    };
+
     let uncoveredUnitsCount = 0;
     for (const unit of state.units) {
       const unitEmployees = activeEmployees.filter(
@@ -153,8 +200,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         return s === 'N' || (s === 'TR' && e.defaultShift === 'Noturno');
       }).length;
 
-      const dayDeficit = unit.shiftMode !== 'NOTURNO' && dayStaff < unit.minStaffDay;
-      const nightDeficit = unit.shiftMode !== 'DIURNO' && nightStaff < unit.minStaffNight;
+      const req = getUnitRequirementsOnSelectedDate(unit);
+      const dayDeficit = req.operatesDay && dayStaff < req.dayNeeded;
+      const nightDeficit = req.operatesNight && nightStaff < req.nightNeeded;
       if (dayDeficit || nightDeficit) {
         uncoveredUnitsCount++;
       }
@@ -551,11 +599,40 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   item.status === 'FE'
               );
 
-            const dayNeeded = unit.shiftMode !== 'NOTURNO' ? unit.minStaffDay : 0;
-            const nightNeeded = unit.shiftMode !== 'DIURNO' ? unit.minStaffNight : 0;
+            const selectedDow = new Date(year, monthIndex0, day).getDay();
+            const isSelectedWeekend = selectedDow === 0 || selectedDow === 6;
+            const baseUnitEmps = state.employees.filter(
+              (e) => e.active && e.unitId === unit.id
+            );
+            const isEffectiveSegSex =
+              unit.shiftMode === 'SEG_SEX' ||
+              (baseUnitEmps.length > 0 && baseUnitEmps.every((e) => e.regime === '5x2'));
+            const isWeekendClosed = isEffectiveSegSex && isSelectedWeekend;
+
+            const nonWorking5x2InUnitCount = baseUnitEmps.filter((e) => {
+              if (e.regime !== '5x2') return false;
+              const effUnit = getEmployeeUnitOnDate(e, year, monthIndex0, day);
+              if (effUnit !== unit.id) return true;
+              const st = getEmployeeStatusOnDate(e, year, monthIndex0, day);
+              return st === 'F' || st === 'BH' || st === 'FE';
+            }).length;
+
+            const operatesDay = unit.shiftMode !== 'NOTURNO';
+            const operatesNight =
+              unit.shiftMode !== 'DIURNO' && unit.shiftMode !== 'SEG_SEX' && !isEffectiveSegSex;
+
+            const dayNeeded = isWeekendClosed
+              ? 0
+              : operatesDay
+              ? Math.max(0, unit.minStaffDay - nonWorking5x2InUnitCount)
+              : 0;
+            const nightNeeded = isWeekendClosed ? 0 : operatesNight ? unit.minStaffNight : 0;
             const dayDeficit = Math.max(0, dayNeeded - dayShiftTeam.length);
             const nightDeficit = Math.max(0, nightNeeded - nightShiftTeam.length);
             const isUnitComplete = dayDeficit === 0 && nightDeficit === 0;
+            const shiftModeDisplay = isEffectiveSegSex
+              ? 'Seg a Sex (5x2)'
+              : UNIT_SHIFT_MODE_LABELS[unit.shiftMode] || unit.shiftMode;
             const isOffExpanded =
               expandedOffUnits[unit.id] !== undefined
                 ? expandedOffUnits[unit.id]
@@ -588,9 +665,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           {unit.name}
                         </h3>
                         <p className="text-xs text-slate-500 tabular-nums">
-                          {unit.shiftMode} · {unitEmployees.length}{' '}
+                          {shiftModeDisplay} · {unitEmployees.length}{' '}
                           {unitEmployees.length === 1 ? 'colaborador' : 'colaboradores'} · Mín.{' '}
-                          {dayNeeded}D / {nightNeeded}N
+                          {dayNeeded}D{operatesNight ? ` / ${nightNeeded}N` : ''}
                         </p>
                       </div>
                     </button>
@@ -623,14 +700,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             : 'bg-rose-50 text-rose-700 border border-rose-200'
                         }`}
                       >
-                        {dayShiftTeam.length + nightShiftTeam.length}/{dayNeeded + nightNeeded}{' '}
-                        {isUnitComplete ? 'Completo' : `Falta ${dayDeficit + nightDeficit}`}
+                        {isWeekendClosed && dayShiftTeam.length + nightShiftTeam.length === 0 ? (
+                          'Fim de Semana (5x2)'
+                        ) : (
+                          <>
+                            {dayShiftTeam.length + nightShiftTeam.length}/{dayNeeded + nightNeeded}{' '}
+                            {isUnitComplete ? 'Completo' : `Falta ${dayDeficit + nightDeficit}`}
+                          </>
+                        )}
                       </button>
                     </div>
                   </div>
 
                   {/* SEÇÃO TURNO DIURNO (Sem caixas aninhadas, apenas cabeçalho leve + linhas divide-y) */}
-                  {unit.shiftMode !== 'NOTURNO' && (
+                  {operatesDay && (
                     <div>
                       <div className="bg-slate-50/80 px-4 py-2 border-y border-slate-100 text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5">
@@ -647,19 +730,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       </div>
 
                       {dayShiftTeam.length === 0 ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onNavigate({
-                              activePage: 'escala',
-                              selectedUnitFilter: unit.id,
-                              selectedShiftFilter: 'Diurno',
-                            })
-                          }
-                          className="w-full px-4 py-3 text-xs text-rose-700 hover:bg-rose-50/40 text-left font-medium transition-colors cursor-pointer"
-                        >
-                          Nenhum profissional escalado no Diurno. Toque para escalar →
-                        </button>
+                        isUnitComplete ? (
+                          <div className="px-4 py-3 text-xs text-slate-500">
+                            {isWeekendClosed
+                              ? 'Setor funciona de Segunda a Sexta (5x2) — Sem expediente no fim de semana.'
+                              : 'Equipe 5x2 em folga ou remanejada neste dia — Sem déficit no setor.'}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigate({
+                                activePage: 'escala',
+                                selectedUnitFilter: unit.id,
+                                selectedShiftFilter: 'Diurno',
+                              })
+                            }
+                            className="w-full px-4 py-3 text-xs text-rose-700 hover:bg-rose-50/40 text-left font-medium transition-colors cursor-pointer"
+                          >
+                            Nenhum profissional escalado no Diurno. Toque para escalar →
+                          </button>
+                        )
                       ) : (
                         <div className="divide-y divide-slate-100">
                           {dayShiftTeam.map((emp) => {
@@ -719,7 +810,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   )}
 
                   {/* SEÇÃO TURNO NOTURNO (Sem caixas aninhadas, apenas cabeçalho leve + linhas divide-y) */}
-                  {unit.shiftMode !== 'DIURNO' && (
+                  {operatesNight && (
                     <div>
                       <div className="bg-slate-50/80 px-4 py-2 border-y border-slate-100 text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center justify-between">
                         <span className="inline-flex items-center gap-1.5">
@@ -950,9 +1041,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             const s = getEmployeeStatusOnDate(e, year, monthIndex0, day);
                             return s === 'D' || s === 'N' || s === 'TR';
                           }).length;
+                          const uDow = new Date(year, monthIndex0, day).getDay();
+                          const uIsWeekend = uDow === 0 || uDow === 6;
+                          const uBaseEmps = state.employees.filter(
+                            (e) => e.active && e.unitId === u.id
+                          );
+                          const uIsSegSex =
+                            u.shiftMode === 'SEG_SEX' ||
+                            (uBaseEmps.length > 0 && uBaseEmps.every((e) => e.regime === '5x2'));
+                          const uNonWorking5x2 = uBaseEmps.filter((e) => {
+                            if (e.regime !== '5x2') return false;
+                            const effU = getEmployeeUnitOnDate(e, year, monthIndex0, day);
+                            if (effU !== u.id) return true;
+                            const st = getEmployeeStatusOnDate(e, year, monthIndex0, day);
+                            return st === 'F' || st === 'BH' || st === 'FE';
+                          }).length;
                           const minTotal =
-                            (u.shiftMode !== 'NOTURNO' ? u.minStaffDay : 0) +
-                            (u.shiftMode !== 'DIURNO' ? u.minStaffNight : 0);
+                            uIsSegSex && uIsWeekend
+                              ? 0
+                              : (u.shiftMode !== 'NOTURNO'
+                                  ? Math.max(0, u.minStaffDay - uNonWorking5x2)
+                                  : 0) +
+                                (u.shiftMode !== 'DIURNO' &&
+                                u.shiftMode !== 'SEG_SEX' &&
+                                !uIsSegSex
+                                  ? u.minStaffNight
+                                  : 0);
                           const hasDeficit = scheduledInUnit < minTotal;
 
                           return (

@@ -95,7 +95,7 @@
         "shiftMode": {
           "type": "string",
           "description": "Modo de funcionamento da unidade.",
-          "enum": ["24H", "DIURNO", "NOTURNO"],
+          "enum": ["24H", "DIURNO", "NOTURNO", "SEG_SEX"],
           "minLength": 2,
           "maxLength": 20
         },

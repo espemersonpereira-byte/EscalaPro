@@ -97,7 +97,12 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
     employee?.unitId || initialUnitId || state.units[0]?.id || ''
   );
   const [newUnitNameInput, setNewUnitNameInput] = useState('');
-  const [newUnitShiftMode, setNewUnitShiftMode] = useState<UnitShiftMode>('24H');
+  const initialUnitObj = state.units.find(
+    (u) => u.id === (employee?.unitId || initialUnitId || state.units[0]?.id)
+  );
+  const [newUnitShiftMode, setNewUnitShiftMode] = useState<UnitShiftMode>(
+    initialUnitObj?.shiftMode || '24H'
+  );
   const [defaultShift, setDefaultShift] = useState<'Diurno' | 'Noturno'>(
     employee?.defaultShift || 'Diurno'
   );
@@ -224,8 +229,10 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
       );
       if (existingAlmox) {
         setUnitId(existingAlmox.id);
+        setNewUnitShiftMode(existingAlmox.shiftMode);
       } else if (!initialUnitId) {
         setUnitId('__CREATE_ALMOXARIFADO__');
+        setNewUnitShiftMode('SEG_SEX');
       }
     } else if (selectedRole === 'Auxiliar de Recebimento') {
       const existingRec = state.units.find(
@@ -233,8 +240,10 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
       );
       if (existingRec) {
         setUnitId(existingRec.id);
+        setNewUnitShiftMode(existingRec.shiftMode);
       } else if (!initialUnitId) {
         setUnitId('__CREATE_RECEBIMENTO__');
+        setNewUnitShiftMode('SEG_SEX');
       }
     }
   };
@@ -270,6 +279,18 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
       );
       if (alreadyExisting) {
         finalUnitId = alreadyExisting.id;
+        if (alreadyExisting.shiftMode !== newUnitShiftMode) {
+          newUnitToCreate = {
+            ...alreadyExisting,
+            shiftMode: newUnitShiftMode,
+            minStaffDay:
+              newUnitShiftMode === 'NOTURNO' ? 0 : Math.max(1, alreadyExisting.minStaffDay),
+            minStaffNight:
+              newUnitShiftMode === 'DIURNO' || newUnitShiftMode === 'SEG_SEX'
+                ? 0
+                : Math.max(1, alreadyExisting.minStaffNight),
+          };
+        }
       } else {
         const createdId = `unit-${Date.now()}`;
         finalUnitId = createdId;
@@ -278,7 +299,22 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
           name: desiredUnitName,
           shiftMode: newUnitShiftMode,
           minStaffDay: newUnitShiftMode === 'NOTURNO' ? 0 : 1,
-          minStaffNight: newUnitShiftMode === 'DIURNO' ? 0 : 1,
+          minStaffNight:
+            newUnitShiftMode === 'DIURNO' || newUnitShiftMode === 'SEG_SEX' ? 0 : 1,
+        };
+      }
+    } else {
+      const selectedExistingUnit = state.units.find((u) => u.id === finalUnitId);
+      if (selectedExistingUnit && selectedExistingUnit.shiftMode !== newUnitShiftMode) {
+        newUnitToCreate = {
+          ...selectedExistingUnit,
+          shiftMode: newUnitShiftMode,
+          minStaffDay:
+            newUnitShiftMode === 'NOTURNO' ? 0 : Math.max(1, selectedExistingUnit.minStaffDay),
+          minStaffNight:
+            newUnitShiftMode === 'DIURNO' || newUnitShiftMode === 'SEG_SEX'
+              ? 0
+              : Math.max(1, selectedExistingUnit.minStaffNight),
         };
       }
     }
@@ -1455,8 +1491,19 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                   <select
                     required
                     value={unitId}
-                    onChange={(e) => setUnitId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setUnitId(val);
+                      if (val === '__CREATE_ALMOXARIFADO__' || val === '__CREATE_RECEBIMENTO__') {
+                        setNewUnitShiftMode('SEG_SEX');
+                      } else if (val === '__CREATE_CUSTOM_UNIT__') {
+                        setNewUnitShiftMode(regime === '5x2' ? 'SEG_SEX' : '24H');
+                      } else {
+                        const found = state.units.find((u) => u.id === val);
+                        if (found) setNewUnitShiftMode(found.shiftMode);
+                      }
+                    }}
+                    className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
                   >
                     {state.units.map((u) => (
                       <option key={u.id} value={u.id}>
@@ -1494,7 +1541,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                           value={newUnitNameInput}
                           onChange={(e) => setNewUnitNameInput(e.target.value)}
                           placeholder="Ex: Recebimento, Almoxarifado..."
-                          className="w-full px-3 py-2 rounded-xl border border-teal-300 bg-white text-base text-slate-900"
+                          className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-teal-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
                         />
                       </div>
                     ) : (
@@ -1508,25 +1555,28 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                         será criado automaticamente e exibido na tela de Início!
                       </p>
                     )}
-
-                    <div>
-                      <label className="block text-[11px] font-bold text-teal-800 mb-1">
-                        Funcionamento do Setor
-                      </label>
-                      <select
-                        value={newUnitShiftMode}
-                        onChange={(e) =>
-                          setNewUnitShiftMode(e.target.value as UnitShiftMode)
-                        }
-                        className="w-full px-3 py-2 rounded-xl border border-teal-300 bg-white text-base text-slate-900"
-                      >
-                        <option value="24H">24h (Diurno + Noturno)</option>
-                        <option value="DIURNO">Apenas Diurno</option>
-                        <option value="NOTURNO">Apenas Noturno</option>
-                      </select>
-                    </div>
                   </div>
                 )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Horário de Funcionamento do Setor
+                  </label>
+                  <select
+                    value={newUnitShiftMode}
+                    onChange={(e) =>
+                      setNewUnitShiftMode(e.target.value as UnitShiftMode)
+                    }
+                    className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
+                  >
+                    <option value="24H">24h (Diurno + Noturno)</option>
+                    <option value="DIURNO">Apenas Diurno (Todos os dias)</option>
+                    <option value="SEG_SEX">
+                      Segunda a Sexta (5x2 — Sem alerta de déficit no fim de semana)
+                    </option>
+                    <option value="NOTURNO">Apenas Noturno</option>
+                  </select>
+                </div>
               </div>
             </div>
 

@@ -903,10 +903,11 @@ export default function App() {
           ? [...prev.customRoles, newCustomRole]
           : prev.customRoles;
 
-      const nextUnits =
-        newUnitToCreate && !prev.units.some((u) => u.id === newUnitToCreate.id)
-          ? [...prev.units, newUnitToCreate]
-          : prev.units;
+      const nextUnits = newUnitToCreate
+        ? prev.units.some((u) => u.id === newUnitToCreate.id)
+          ? prev.units.map((u) => (u.id === newUnitToCreate.id ? newUnitToCreate : u))
+          : [...prev.units, newUnitToCreate]
+        : prev.units;
 
       const now = new Date();
       // Só gera escala automática para o colaborador salvo se ele for novo ou se mudou de regime/turno, preservando todas as folgas e marcações dos demais colaboradores

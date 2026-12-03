@@ -339,23 +339,53 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
         ? state.units
         : state.units.filter((u) => u.id === navContext.selectedUnitFilter);
 
-    const minRequiredTotal = relevantUnits.reduce((acc, u) => {
-      let req = 0;
-      if (navContext.selectedShiftFilter !== 'Noturno' && u.shiftMode !== 'NOTURNO') {
-        req += u.minStaffDay;
-      }
-      if (navContext.selectedShiftFilter !== 'Diurno' && u.shiftMode !== 'DIURNO') {
-        req += u.minStaffNight;
-      }
-      return acc + req;
-    }, 0);
-
     const map: Record<
       string,
       { scheduledCount: number; minRequired: number; hasDeficit: boolean }
     > = {};
 
+    const activeAllEmployees = state.employees.filter((e) => e.active);
+
     for (const slot of allCycleSlots) {
+      const slotDow = new Date(slot.year, slot.monthIndex0, slot.day).getDay();
+      const isWeekend = slotDow === 0 || slotDow === 6;
+
+      const minRequiredForSlot = relevantUnits.reduce((acc, u) => {
+        const uBaseEmps = activeAllEmployees.filter((e) => e.unitId === u.id);
+        const uIsSegSex =
+          u.shiftMode === 'SEG_SEX' ||
+          (uBaseEmps.length > 0 && uBaseEmps.every((e) => e.regime === '5x2'));
+
+        if (uIsSegSex && isWeekend) {
+          return acc;
+        }
+
+        const nonWorking5x2InUnit = uBaseEmps.filter((e) => {
+          if (e.regime !== '5x2') return false;
+          const cell = getCellForEmployeeSlot(e, slot);
+          const effUnit =
+            cell.unitOverrideId && state.units.some((unit) => unit.id === cell.unitOverrideId)
+              ? cell.unitOverrideId
+              : e.unitId;
+          if (effUnit !== u.id) return true;
+          return cell.status === 'F' || cell.status === 'BH' || cell.status === 'FE';
+        }).length;
+
+        let req = 0;
+        if (navContext.selectedShiftFilter !== 'Noturno' && u.shiftMode !== 'NOTURNO') {
+          req += Math.max(0, u.minStaffDay - nonWorking5x2InUnit);
+        }
+        if (
+          navContext.selectedShiftFilter !== 'Diurno' &&
+          u.shiftMode !== 'DIURNO' &&
+          u.shiftMode !== 'SEG_SEX' &&
+          !uIsSegSex
+        ) {
+          req += u.minStaffNight;
+        }
+        return acc + req;
+      }, 0);
+
       let scheduledCount = 0;
       const poolForCoverage =
         navContext.selectedUnitFilter === 'TODAS'
@@ -390,8 +420,8 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
       }
       map[slot.isoDate] = {
         scheduledCount,
-        minRequired: minRequiredTotal,
-        hasDeficit: scheduledCount < minRequiredTotal,
+        minRequired: minRequiredForSlot,
+        hasDeficit: scheduledCount < minRequiredForSlot,
       };
     }
 
@@ -954,6 +984,18 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
         return st === 'N' || (st === 'TR' && e.defaultShift === 'Noturno');
       });
 
+      const tDow = tomorrow.getDay();
+      const tIsWeekend = tDow === 0 || tDow === 6;
+      const uBaseEmps = state.employees.filter((e) => e.active && e.unitId === unit.id);
+      const uIsSegSex =
+        unit.shiftMode === 'SEG_SEX' ||
+        (uBaseEmps.length > 0 && uBaseEmps.every((e) => e.regime === '5x2'));
+
+      if (uIsSegSex && tIsWeekend && dayEmps.length === 0 && nightEmps.length === 0) {
+        lines.push(`📅 *Segunda a Sexta (5x2):* Sem expediente no fim de semana`);
+        continue;
+      }
+
       if (unit.shiftMode !== 'NOTURNO') {
         lines.push(`☀️ *Diurno:*`);
         if (dayEmps.length === 0) {
@@ -965,7 +1007,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
         }
       }
 
-      if (unit.shiftMode !== 'DIURNO') {
+      if (unit.shiftMode !== 'DIURNO' && unit.shiftMode !== 'SEG_SEX' && !uIsSegSex) {
         lines.push(`🌙 *Noturno:*`);
         if (nightEmps.length === 0) {
           lines.push(`  ⚠️ Sem profissional escalado`);

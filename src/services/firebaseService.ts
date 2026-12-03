@@ -862,7 +862,11 @@ async function performSyncWorkspaceToFirestore(
       ownerId: safeUid,
       name: clampString(unit.name, 1, 100, 'Unidade Hospitalar'),
       shiftMode:
-        unit.shiftMode === 'DIURNO' || unit.shiftMode === 'NOTURNO' ? unit.shiftMode : '24H',
+        unit.shiftMode === 'DIURNO' ||
+        unit.shiftMode === 'NOTURNO' ||
+        unit.shiftMode === 'SEG_SEX'
+          ? unit.shiftMode
+          : '24H',
       minStaffDay: Math.max(0, Math.min(500, Math.round(Number(unit.minStaffDay) || 0))),
       minStaffNight: Math.max(0, Math.min(500, Math.round(Number(unit.minStaffNight) || 0))),
     };

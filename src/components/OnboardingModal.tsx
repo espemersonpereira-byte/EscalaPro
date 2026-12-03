@@ -132,7 +132,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
         if (i !== index) return u;
         const updated = { ...u, [field]: value };
         if (field === 'shiftMode') {
-          if (value === 'DIURNO') updated.minStaffNight = 0;
+          if (value === 'DIURNO' || value === 'SEG_SEX') updated.minStaffNight = 0;
           if (value === 'NOTURNO') updated.minStaffDay = 0;
         }
         return updated;
@@ -447,6 +447,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       >
                         <option value="24H">24h (Diurno + Noturno)</option>
                         <option value="DIURNO">Apenas Diurno</option>
+                        <option value="SEG_SEX">Segunda a Sexta (5x2)</option>
                         <option value="NOTURNO">Apenas Noturno</option>
                       </select>
                     </div>
@@ -477,7 +478,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                           type="number"
                           min={0}
                           max={50}
-                          disabled={unit.shiftMode === 'DIURNO'}
+                          disabled={unit.shiftMode === 'DIURNO' || unit.shiftMode === 'SEG_SEX'}
                           value={unit.minStaffNight}
                           onChange={(e) =>
                             updateUnitField(

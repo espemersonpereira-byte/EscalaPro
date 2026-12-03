@@ -164,7 +164,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         if (u.id !== id) return u;
         const next = { ...u, [field]: value };
         if (field === 'shiftMode') {
-          if (value === 'DIURNO') next.minStaffNight = 0;
+          if (value === 'DIURNO' || value === 'SEG_SEX') next.minStaffNight = 0;
           if (value === 'NOTURNO') next.minStaffDay = 0;
         }
         return next;
@@ -920,6 +920,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                         >
                           <option value="24H">24h</option>
                           <option value="DIURNO">Diurno</option>
+                          <option value="SEG_SEX">Seg a Sex (5x2)</option>
                           <option value="NOTURNO">Noturno</option>
                         </select>
                       </div>

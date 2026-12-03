@@ -12,7 +12,59 @@ export type ShiftStatus = 'D' | 'N' | 'F' | 'BH' | 'AT' | 'FA' | 'FE' | 'TR';
 
 export type ScheduleRegime = '12x36_ODD' | '12x36_EVEN' | '5x2' | '6x1';
 
-export type UnitShiftMode = 'DIURNO' | 'NOTURNO' | '24H';
+export type UnitShiftMode = 'DIURNO' | 'NOTURNO' | '24H' | 'SEG_SEX';
+
+export const UNIT_SHIFT_MODE_LABELS: Record<UnitShiftMode, string> = {
+  '24H': '24h (Diurno + Noturno)',
+  DIURNO: 'Apenas Diurno (Todos os dias)',
+  SEG_SEX: 'Segunda a Sexta (5x2)',
+  NOTURNO: 'Apenas Noturno',
+};
+
+export function getUnitOperationForDate(
+  unit: { shiftMode: UnitShiftMode; minStaffDay: number; minStaffNight: number },
+  year: number,
+  monthIndex0: number,
+  day: number
+): {
+  operatesDay: boolean;
+  operatesNight: boolean;
+  dayNeeded: number;
+  nightNeeded: number;
+  isWeekendClosed: boolean;
+} {
+  const dow = new Date(year, monthIndex0, day).getDay();
+  const isWeekend = dow === 0 || dow === 6;
+
+  if (unit.shiftMode === 'SEG_SEX') {
+    if (isWeekend) {
+      return {
+        operatesDay: false,
+        operatesNight: false,
+        dayNeeded: 0,
+        nightNeeded: 0,
+        isWeekendClosed: true,
+      };
+    }
+    return {
+      operatesDay: true,
+      operatesNight: false,
+      dayNeeded: unit.minStaffDay,
+      nightNeeded: 0,
+      isWeekendClosed: false,
+    };
+  }
+
+  const operatesDay = unit.shiftMode !== 'NOTURNO';
+  const operatesNight = unit.shiftMode !== 'DIURNO';
+  return {
+    operatesDay,
+    operatesNight,
+    dayNeeded: operatesDay ? unit.minStaffDay : 0,
+    nightNeeded: operatesNight ? unit.minStaffNight : 0,
+    isWeekendClosed: false,
+  };
+}
 
 export type AccessRole = 'ADMINISTRADOR' | 'LIDER' | 'COLABORADOR';
 
