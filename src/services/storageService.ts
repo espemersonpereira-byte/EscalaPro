@@ -203,16 +203,28 @@ export function computeHoursDiffBetweenTimes(fromTime: string, toTime: string): 
   return Math.round((diff / 60) * 100) / 100;
 }
 
+export function formatHourBankBalance(hours: number): string {
+  const num = Number(hours) || 0;
+  const totalMinutes = Math.round(Math.abs(num) * 60);
+  if (totalMinutes === 0) {
+    return '00h 00m';
+  }
+  const sign = num > 0 ? '+' : '-';
+  const wholeHours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return `${sign}${String(wholeHours).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m`;
+}
+
 export function formatDecimalHoursPtBr(hours: number, showPlusSign = false): string {
-  const num = Math.round((Number(hours) || 0) * 100) / 100;
-  const sign = num > 0 ? (showPlusSign ? '+' : '') : num < 0 ? '-' : '';
-  const abs = Math.abs(num);
-  const wholeHours = Math.floor(abs);
-  const mins = Math.round((abs - wholeHours) * 60);
+  const num = Number(hours) || 0;
+  const totalMinutes = Math.round(Math.abs(num) * 60);
+  const sign = totalMinutes > 0 ? (num > 0 ? (showPlusSign ? '+' : '') : '-') : '';
+  const wholeHours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
   if (mins === 0) {
     return `${sign}${wholeHours}h`;
   }
-  return `${sign}${wholeHours}h${String(mins).padStart(2, '0')}m`;
+  return `${sign}${wholeHours}h ${String(mins).padStart(2, '0')}m`;
 }
 
 /**

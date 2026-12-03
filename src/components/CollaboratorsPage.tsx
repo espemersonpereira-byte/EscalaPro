@@ -15,6 +15,7 @@ import {
   computeRegimeShiftForDay,
   expandIsoDateRange,
   formatDateWithWeekdayPtBr,
+  formatHourBankBalance,
   getPrevYearMonth,
   getYearMonthKey,
   parseIsoDateParts,
@@ -388,20 +389,19 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Cabeçalho e Botões Principais */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+    <div className="space-y-4">
+      {/* Cabeçalho Contextual da Aba Equipe (Máximo 1 Botão Primário Sólido) */}
+      <section className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 shadow-xs">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">
             Quadro de Colaboradores, Atestados e Cálculo de Retorno
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Lance atestados manualmente (sem precisar de arquivo), converta faltas em atestado ou BH
-            e consulte qualquer data do ciclo quinzenal
+            Lance atestados manualmente, converta faltas em atestado ou BH e consulte qualquer data do ciclo
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() =>
@@ -411,43 +411,43 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                 selectedDateFilter || undefined
               )
             }
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Sparkles className="w-4 h-4" />
-            <span>Lançar Atestado / Horas (Manual)</span>
+            <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+            <span>Lançar Atestado / Horas</span>
           </button>
 
           <button
             type="button"
             onClick={() => onUpdateNav({ activePage: 'importar' })}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            <FileUp className="w-4 h-4 text-teal-600" />
-            <span>Importar (PDF, Word, Excel)</span>
+            <FileUp className="w-3.5 h-3.5 text-slate-500" />
+            <span>Importar</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenEmployeeModal(null)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
           >
-            <UserPlus className="w-4 h-4" />
-            <span>+ Novo Colaborador</span>
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>+ Colaborador</span>
           </button>
         </div>
       </section>
 
       {/* Barra de Busca e Filtros de Status / Unidade / Função / Data */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-4 md:p-5 space-y-4">
+      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3.5 shadow-xs">
         {/* Abas de Status Rápidas com Contadores */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
           {(
             [
               { id: 'TODOS', label: 'Todos' },
               { id: 'ATIVOS', label: 'Ativos' },
               {
                 id: 'EM_ATESTADO',
-                label: `Em Atestado Médico (${tabCounts.atestados})`,
+                label: `Em Atestado (${tabCounts.atestados})`,
               },
               {
                 id: 'COM_FALTAS',
@@ -468,10 +468,10 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                   highlightAbsencesReport: tab.id === 'COM_FALTAS',
                 })
               }
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
                 navContext.collaboratorStatusFilter === tab.id
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  ? 'bg-white text-teal-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               {tab.label}
@@ -480,22 +480,22 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
         </div>
 
         {/* 4 Filtros: Nome, Unidade, Função e Procurar por Data */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 [&>*]:min-w-0">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar por nome, cargo, CRF/COREN..."
-              className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
             />
           </div>
 
           <select
             value={navContext.selectedUnitFilter}
             onChange={(e) => onUpdateNav({ selectedUnitFilter: e.target.value })}
-            className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+            className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
           >
             <option value="TODAS">Todas as Unidades</option>
             {state.units.map((u) => (
@@ -508,7 +508,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
           <select
             value={navContext.selectedRoleFilter}
             onChange={(e) => onUpdateNav({ selectedRoleFilter: e.target.value })}
-            className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+            className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
           >
             <option value="TODAS">Todas as Funções</option>
             {allRoles.map((r) => (
@@ -518,20 +518,19 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
             ))}
           </select>
 
-          {/* Novo Filtro: Procurar por Data */}
-          <div className="relative flex items-center gap-1.5">
-            <div className="relative flex-1">
-              <Calendar className="w-4 h-4 text-teal-600 absolute left-3.5 top-3 pointer-events-none" />
+          {/* Filtro: Procurar por Data */}
+          <div className="relative flex items-center gap-1.5 min-w-0">
+            <div className="relative flex-1 min-w-0">
               <input
                 type="date"
                 value={selectedDateFilter}
                 onChange={(e) => setSelectedDateFilter(e.target.value)}
                 aria-label="Procurar por data"
                 title="Procurar ocorrências, atestados ou faltas por data"
-                className={`w-full pl-10 pr-3 py-2 rounded-xl border text-base font-medium transition-colors ${
+                className={`appearance-none w-full min-w-0 max-w-full box-border rounded-lg px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 ${
                   selectedDateFilter
-                    ? 'border-teal-600 bg-teal-50/40 text-teal-950 font-bold'
-                    : 'border-slate-300 bg-white text-slate-900'
+                    ? 'border border-teal-700 bg-teal-50/40 text-teal-900 font-semibold'
+                    : 'border border-slate-300 bg-white text-slate-900'
                 }`}
               />
             </div>
@@ -540,7 +539,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                 type="button"
                 onClick={() => setSelectedDateFilter('')}
                 title="Limpar filtro de data"
-                className="p-2.5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer shrink-0"
+                className="p-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -550,15 +549,15 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
 
         {/* Barra contextual quando uma data é selecionada */}
         {selectedDateFilter && (
-          <div className="p-3 rounded-xl bg-teal-50/80 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+          <div className="p-3 rounded-lg bg-teal-50/80 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
             <div className="flex items-center gap-2 text-teal-950">
               <Calendar className="w-4 h-4 text-teal-700 shrink-0" />
               <span>
-                Consultando o dia <strong>{formatDateWithWeekdayPtBr(selectedDateFilter)}</strong>:
+                Consultando o dia <strong className="tabular-nums">{formatDateWithWeekdayPtBr(selectedDateFilter)}</strong>:
                 {occurrencesOnSelectedDateCount > 0 ? (
                   <>
                     {' '}
-                    <strong>{occurrencesOnSelectedDateCount}</strong> colaborador(es) com atestado,
+                    <strong className="tabular-nums">{occurrencesOnSelectedDateCount}</strong> colaborador(es) com atestado,
                     falta, BH ou ocorrência nesta data.
                   </>
                 ) : (
@@ -572,7 +571,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setOnlyOccurrencesOnDate((prev) => !prev)}
-                  className="px-3 py-1.5 rounded-lg bg-white border border-teal-300 hover:bg-teal-100 text-teal-900 font-bold cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium cursor-pointer tabular-nums"
                 >
                   {onlyOccurrencesOnDate
                     ? 'Ver Todos os Colaboradores no Dia'
@@ -582,7 +581,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedDateFilter('')}
-                className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium cursor-pointer"
               >
                 Ver Ciclo Completo
               </button>
@@ -593,9 +592,9 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
 
       {/* Grid de Colaboradores */}
       {filteredEmployees.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3">
+        <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-3">
           <Users className="w-10 h-10 text-slate-400 mx-auto" />
-          <p className="text-base font-bold text-slate-800">
+          <p className="text-sm font-semibold text-slate-800">
             Nenhum colaborador encontrado com os filtros atuais.
           </p>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
@@ -617,7 +616,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                   selectedRoleFilter: 'TODAS',
                 });
               }}
-              className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
             >
               Mostrar Todos os Colaboradores
             </button>
@@ -631,7 +630,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                   selectedDateFilter || undefined
                 )
               }
-              className="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
             >
               + Lançar Atestado Manualmente
             </button>
@@ -662,7 +661,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
             return (
               <div
                 key={emp.id}
-                className="bg-white hover:bg-slate-50/70 rounded-2xl border border-slate-200 hover:border-teal-600 p-5 transition-all flex flex-col justify-between gap-4"
+                className="bg-white hover:bg-slate-50/50 rounded-xl border border-slate-200 hover:border-slate-300 p-4 transition-colors flex flex-col justify-between gap-3.5 shadow-2xs"
               >
                 <div className="space-y-3">
                   <div
@@ -676,7 +675,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-full bg-slate-900 text-white font-bold text-sm flex items-center justify-center overflow-hidden shrink-0">
+                        <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center overflow-hidden shrink-0">
                           {emp.avatarBase64 ? (
                             <img
                               src={emp.avatarBase64}
@@ -689,10 +688,10 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <h3 className="text-sm font-bold text-slate-900 truncate">
+                          <h3 className="text-sm font-semibold text-slate-900 truncate">
                             {emp.name}
                           </h3>
-                          <p className="text-xs text-teal-700 font-semibold truncate">
+                          <p className="text-xs text-slate-500 truncate tabular-nums">
                             {emp.role}
                             {emp.registrationNumber ? ` · ${emp.registrationNumber}` : ''}
                           </p>
@@ -700,34 +699,32 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                       </div>
 
                       <div className="text-right shrink-0">
-                        <span className="block text-[10px] text-slate-400 font-semibold">
+                        <span className="block text-[10px] text-slate-400 font-medium">
                           Banco Horas
                         </span>
                         <span
-                          className={`text-xs font-bold tabular-nums ${
+                          className={`inline-block mt-0.5 rounded-md px-2 py-0.5 text-xs font-semibold border tabular-nums ${
                             emp.hourBankBalance > 0
-                              ? 'text-emerald-700'
+                              ? 'bg-teal-50 text-teal-700 border-teal-200'
                               : emp.hourBankBalance < 0
-                              ? 'text-red-600'
-                              : 'text-slate-700'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
                           }`}
                         >
-                          {emp.hourBankBalance > 0
-                            ? `+${emp.hourBankBalance}h`
-                            : `${emp.hourBankBalance}h`}
+                          {formatHourBankBalance(emp.hourBankBalance)}
                         </span>
                       </div>
                     </div>
 
                     {/* Metadados limpos com separadores tipográficos */}
-                    <div className="text-xs text-slate-600 space-y-1 pt-2 border-t border-slate-100">
+                    <div className="text-xs text-slate-500 space-y-1 pt-2 border-t border-slate-100">
                       <div className="flex items-center gap-1.5">
                         <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="font-semibold text-slate-800">{unitName}</span>
+                        <span className="font-medium text-slate-700">{unitName}</span>
                         <span aria-hidden="true">·</span>
                         <span>Turno {emp.defaultShift}</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 tabular-nums">
                         <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                         <span>{emp.workHours}</span>
                         <span aria-hidden="true">·</span>
@@ -738,15 +735,17 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
 
                   {/* Status específico na Data Selecionada (quando o filtro de data está ativo) */}
                   {selectedDateFilter && summary?.statusOnSelectedDate && (
-                    <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 space-y-1.5 text-xs">
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-700">
+                        <span className="font-semibold text-slate-700 tabular-nums">
                           Dia {formatShortDayMonth(selectedDateFilter)}:
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                          className={`rounded-md px-2 py-0.5 text-xs font-semibold border ${
                             SHIFT_STATUS_META[summary.statusOnSelectedDate].bgClass
-                          } ${SHIFT_STATUS_META[summary.statusOnSelectedDate].textClass}`}
+                          } ${SHIFT_STATUS_META[summary.statusOnSelectedDate].textClass} ${
+                            SHIFT_STATUS_META[summary.statusOnSelectedDate].borderClass
+                          }`}
                         >
                           {summary.statusOnSelectedDate} ·{' '}
                           {SHIFT_STATUS_META[summary.statusOnSelectedDate].label}
@@ -762,7 +761,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                             onClick={() =>
                               onOpenQuickLeaveWizard(emp.id, 'ATESTADO', selectedDateFilter)
                             }
-                            className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer shadow-xs"
+                            className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-[11px] font-medium cursor-pointer tabular-nums"
                           >
                             Entregou Atestado (Retirar Falta do dia{' '}
                             {formatShortDayMonth(selectedDateFilter)})
@@ -772,7 +771,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                     </div>
                   )}
 
-                  {/* Card Automático de Fim do Atestado/Férias e Próximo Plantão (Sempre visível para atestados do ciclo) */}
+                  {/* Card Automático de Fim do Atestado/Férias e Próximo Plantão */}
                   {leaveCalc &&
                     (summary?.hasActiveOrCycleCertificate || summary?.isOnVacation) && (
                       <div
@@ -782,9 +781,9 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') onOpenEmployeeModal(emp.id);
                         }}
-                        className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 space-y-1 text-xs cursor-pointer"
+                        className="p-3 rounded-lg bg-sky-50/70 border border-sky-200 space-y-1 text-xs cursor-pointer"
                       >
-                        <div className="flex items-center justify-between font-bold text-amber-900">
+                        <div className="flex items-center justify-between font-semibold text-sky-900 tabular-nums">
                           <span>
                             {latestLeaveRecord?.type === 'FERIAS'
                               ? 'Férias'
@@ -796,11 +795,11 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                             Início: {leaveCalc.startDateIso.split('-').reverse().join('/')}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-700">
+                        <p className="text-[11px] text-slate-700 tabular-nums">
                           {leaveCalc.endDateIso < todayIso ? 'Acabou em:' : 'Acaba em:'}{' '}
                           <strong>{leaveCalc.endDateFormatted}</strong>
                         </p>
-                        <p className="text-[11px] text-teal-900 font-semibold flex items-center gap-1 pt-0.5">
+                        <p className="text-[11px] text-teal-800 font-semibold flex items-center gap-1 pt-0.5 tabular-nums">
                           <CalendarCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                           <span>
                             Próximo Plantão: <strong>{leaveCalc.nextShiftDateFormatted}</strong>
@@ -811,10 +810,10 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
 
                   {/* Card de Faltas no Ciclo com Botão 1-Clique para Converter Falta em Atestado */}
                   {(summary?.faltaDatesInCycle.length || 0) > 0 && (
-                    <div className="p-3 rounded-xl bg-red-50/80 border border-red-200 space-y-2 text-xs">
-                      <div className="flex items-center justify-between text-red-900 font-bold">
+                    <div className="p-3 rounded-lg bg-rose-50/70 border border-rose-200 space-y-2 text-xs">
+                      <div className="flex items-center justify-between text-rose-900 font-semibold">
                         <span className="flex items-center gap-1.5">
-                          <UserX className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                          <UserX className="w-3.5 h-3.5 text-rose-700 shrink-0" />
                           <span>
                             {summary.faltaDatesInCycle.length}{' '}
                             {summary.faltaDatesInCycle.length === 1
@@ -837,9 +836,9 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                             onClick={() =>
                               onOpenQuickLeaveWizard(emp.id, 'ATESTADO', faltaIso)
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer shadow-xs"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-[11px] font-medium cursor-pointer tabular-nums"
                           >
-                            <FileWarning className="w-3 h-3" />
+                            <FileWarning className="w-3 h-3 text-teal-700" />
                             <span>
                               Subir Atestado do dia {formatShortDayMonth(faltaIso)} (Retirar Falta)
                             </span>
@@ -850,44 +849,44 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                   )}
                 </div>
 
-                {/* Rodapé do Card: Ações Rápidas */}
+                {/* Rodapé do Card: Badges Semânticos Compactos + Ações Rápidas */}
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                  <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
                     {summary?.hasActiveOrCycleCertificate && (
-                      <span className="inline-flex items-center gap-1 text-amber-700">
-                        <FileWarning className="w-3.5 h-3.5" />
+                      <span className="rounded-md px-2 py-0.5 text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 inline-flex items-center gap-1">
+                        <FileWarning className="w-3 h-3" />
                         Atestado ({summary.certificateDatesInCycle.length}d)
                       </span>
                     )}
                     {(summary?.absencesCountInCycle || 0) > 0 && (
-                      <span className="inline-flex items-center gap-1 text-red-600">
-                        <UserX className="w-3.5 h-3.5" />
+                      <span className="rounded-md px-2 py-0.5 text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 inline-flex items-center gap-1">
+                        <UserX className="w-3 h-3" />
                         {summary.absencesCountInCycle}{' '}
                         {summary.absencesCountInCycle === 1 ? 'Falta' : 'Faltas'}
                       </span>
                     )}
                     {(summary?.bhDatesInCycle.length || 0) > 0 && (
-                      <span className="inline-flex items-center gap-1 text-violet-700">
-                        <Clock className="w-3.5 h-3.5" />
+                      <span className="rounded-md px-2 py-0.5 text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-200 inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
                         BH ({summary.bhDatesInCycle.length}d)
                       </span>
                     )}
                     {summary?.isOnVacation && (
-                      <span className="inline-flex items-center gap-1 text-cyan-700">
-                        <Plane className="w-3.5 h-3.5" />
+                      <span className="rounded-md px-2 py-0.5 text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 inline-flex items-center gap-1">
+                        <Plane className="w-3 h-3" />
                         Férias
                       </span>
                     )}
                     {!summary?.hasActiveOrCycleCertificate &&
                       !summary?.absencesCountInCycle &&
                       !summary?.isOnVacation && (
-                        <span className="text-emerald-700 font-medium">
+                        <span className="text-xs text-slate-500 font-medium">
                           Regular na Escala
                         </span>
                       )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() =>
@@ -897,14 +896,14 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                           selectedDateFilter || summary?.faltaDatesInCycle[0] || undefined
                         )
                       }
-                      className="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                      className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
                     >
                       + Atestado / Horas
                     </button>
                     <button
                       type="button"
                       onClick={() => onOpenEmployeeModal(emp.id)}
-                      className="text-xs font-bold text-teal-700 hover:underline whitespace-nowrap cursor-pointer"
+                      className="text-xs font-semibold text-teal-700 hover:underline whitespace-nowrap cursor-pointer"
                     >
                       Prontuário →
                     </button>

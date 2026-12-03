@@ -11,6 +11,7 @@ import {
   computeHoursDiffBetweenTimes,
   formatDateWithWeekdayPtBr,
   formatDecimalHoursPtBr,
+  formatHourBankBalance,
   formatIsoDate,
   getEmployeeShiftDurationHours,
   hydrateTimeTrackingRecord,
@@ -79,15 +80,7 @@ interface HourBankImportCandidate {
 }
 
 export function formatHoursDisplay(hours: number): string {
-  const num = Math.round((Number(hours) || 0) * 100) / 100;
-  const sign = num > 0 ? '+' : num < 0 ? '-' : '';
-  const abs = Math.abs(num);
-  const wholeHours = Math.floor(abs);
-  const mins = Math.round((abs - wholeHours) * 60);
-  if (mins === 0) {
-    return `${sign}${wholeHours}h`;
-  }
-  return `${sign}${wholeHours}h${String(mins).padStart(2, '0')}m`;
+  return formatHourBankBalance(hours);
 }
 
 export const HourBankPage: React.FC<HourBankPageProps> = ({
@@ -749,75 +742,74 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
       )}
 
       {/* CABEÇALHO E EXPORTAÇÃO RÁPIDA */}
-      <section className="no-print bg-white rounded-2xl border border-slate-200 p-5 md:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-[#0d9488] text-white flex items-center justify-center shrink-0">
-            <Clock className="w-6 h-6" />
+      <section className="no-print bg-white rounded-xl border border-slate-200 shadow-xs p-4 md:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center shrink-0">
+            <Clock className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-lg md:text-xl font-bold text-slate-900 tracking-tight">
-              Central de Banco de Horas &amp; Controle de Horários
+            <h1 className="text-lg font-semibold text-slate-900 tracking-tight">
+              Banco de Horas &amp; Controle de Horários
             </h1>
-            <p className="text-xs text-slate-600 mt-0.5 max-w-2xl">
-              Controle quem ficou até mais tarde (+BH), quem entrou mais tarde ou saiu mais cedo e
-              entregou Declaração de Horas (abonado), além de importar saldos da sua planilha.
+            <p className="text-xs text-slate-500 mt-0.5 max-w-2xl">
+              Controle prorrogações (+BH), entradas/saídas com Declaração de Horas (abonado) e saldos da equipe.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExportHourBankCsv}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
           >
-            <Download className="w-4 h-4 text-teal-700" />
-            <span>Exportar Planilha (.CSV / Excel)</span>
+            <Download className="w-3.5 h-3.5 text-slate-500" />
+            <span>Exportar Planilha (.CSV)</span>
           </button>
 
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
           >
-            <Printer className="w-4 h-4 text-teal-400" />
-            <span>Imprimir / PDF Banco de Horas</span>
+            <Printer className="w-3.5 h-3.5 text-slate-500" />
+            <span>Imprimir / PDF</span>
           </button>
         </div>
       </section>
 
       {/* CARDS DE RESUMO DO BANCO DE HORAS */}
-      <section className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
+      <section className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-slate-500 block">
+            <span className="text-xs font-medium text-slate-500 block">
               Saldos Positivos (Crédito)
             </span>
-            <span className="text-2xl font-extrabold text-emerald-700 tabular-nums mt-1 block">
-              +{summary.totalPositiveHours}h
+            <span className="text-xl font-bold text-teal-700 tabular-nums mt-1 block">
+              {formatHourBankBalance(summary.totalPositiveHours)}
             </span>
-            <span className="text-[11px] text-slate-500">
-              {summary.positiveCount} colaborador(es) com horas extras
+            <span className="text-xs text-slate-500 tabular-nums">
+              {summary.positiveCount} colaborador(es) com crédito
             </span>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center">
             <TrendingUp className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-slate-500 block">
+            <span className="text-xs font-medium text-slate-500 block">
               Saldos Negativos (Débito)
             </span>
-            <span className="text-2xl font-extrabold text-red-600 tabular-nums mt-1 block">
-              -{summary.totalNegativeHours}h
+            <span className="text-xl font-bold text-rose-700 tabular-nums mt-1 block">
+              {formatHourBankBalance(-Math.abs(summary.totalNegativeHours))}
             </span>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-xs text-slate-500 tabular-nums">
               {summary.negativeCount} colaborador(es) devendo horas
             </span>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center">
             <TrendingDown className="w-5 h-5" />
           </div>
         </div>
@@ -892,25 +884,25 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
           <button
             type="button"
             onClick={() => setShowNewTimeForm((v) => !v)}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer shrink-0"
           >
-            <Plus className="w-4 h-4 text-teal-400" />
+            <Plus className="w-4 h-4 text-slate-500" />
             <span>{showNewTimeForm ? 'Ocultar Lançamento' : 'Novo Registro de Horário'}</span>
           </button>
         </div>
 
         {showNewTimeForm && selectedTimeEmp && (
-          <div className="p-4 md:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+          <div className="p-4 md:p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-4">
             {/* Seleção de Colaborador e Data */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-              <div className="md:col-span-7">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 [&>*]:min-w-0">
+              <div className="md:col-span-7 min-w-0">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   1. Colaborador
                 </label>
                 <select
                   value={selectedTimeEmp.id}
                   onChange={(e) => handleSelectTimeEmployee(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base font-semibold text-slate-900"
+                  className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
                 >
                   {activeEmployees.map((emp) => {
                     const uName =
@@ -925,15 +917,15 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                 </select>
               </div>
 
-              <div className="md:col-span-5">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+              <div className="md:col-span-5 min-w-0">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   2. Data da Ocorrência de Horário
                 </label>
                 <input
                   type="date"
                   value={timeDate}
                   onChange={(e) => setTimeDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base font-semibold text-slate-900"
+                  className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                 />
               </div>
             </div>
@@ -1191,53 +1183,53 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
               </div>
             ) : (
               /* Horário Previsto vs Realizado */
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center bg-white p-3.5 rounded-xl border border-slate-200">
-                <div className="lg:col-span-4 grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center bg-white p-3.5 rounded-xl border border-slate-200 [&>*]:min-w-0">
+                <div className="lg:col-span-4 grid grid-cols-2 gap-3 [&>*]:min-w-0">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-medium text-slate-500 mb-1">
                       Entrada Prevista
                     </label>
                     <input
                       type="time"
                       value={plannedStart}
                       onChange={(e) => setPlannedStart(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-base font-bold text-slate-800 tabular-nums"
+                      className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-medium text-slate-500 mb-1">
                       Saída Prevista
                     </label>
                     <input
                       type="time"
                       value={plannedEnd}
                       onChange={(e) => setPlannedEnd(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-base font-bold text-slate-800 tabular-nums"
+                      className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                     />
                   </div>
                 </div>
 
-                <div className="lg:col-span-4 grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-teal-800 mb-1">
+                <div className="lg:col-span-4 grid grid-cols-2 gap-3 [&>*]:min-w-0">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-teal-700 mb-1">
                       Entrada Realizada
                     </label>
                     <input
                       type="time"
                       value={actualStart}
                       onChange={(e) => setActualStart(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border-2 border-teal-500 bg-teal-50/30 text-base font-extrabold text-slate-900 tabular-nums"
+                      className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-teal-600 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-teal-800 mb-1">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-teal-700 mb-1">
                       Saída Realizada
                     </label>
                     <input
                       type="time"
                       value={actualEnd}
                       onChange={(e) => setActualEnd(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border-2 border-teal-500 bg-teal-50/30 text-base font-extrabold text-slate-900 tabular-nums"
+                      className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-teal-600 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                     />
                   </div>
                 </div>
@@ -1345,11 +1337,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveTimeControlRecord}
-                  className={`w-full px-4 py-3 rounded-xl text-white text-xs md:text-sm font-bold shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2 ${
-                    timeScenario === 'FOLGA_BH'
-                      ? 'bg-violet-600 hover:bg-violet-700'
-                      : 'bg-[#0d9488] hover:bg-teal-700'
-                  }`}
+                  className="w-full px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs md:text-sm font-semibold shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
@@ -1387,10 +1375,10 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setTimeLogFilter(tab.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     timeLogFilter === tab.id
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      ? 'bg-teal-50 text-teal-700 border border-teal-200'
+                      : 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-600'
                   }`}
                 >
                   {tab.label}
@@ -1991,7 +1979,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                         onClick={() =>
                           isEditing ? setEditingEmpId(null) : handleOpenManualEdit(emp)
                         }
-                        className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                        className="px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
                       >
                         {isEditing ? 'Fechar' : 'Editar Saldo'}
                       </button>

@@ -1762,16 +1762,16 @@ export default function App() {
       : null;
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f8fafc] text-[#0f172a] flex flex-col md:flex-row">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 antialiased flex flex-col md:flex-row">
       {/* MENU LATERAL FIXO À ESQUERDA (DESKTOP >= 768px) */}
-      <aside className="no-print hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 bg-[#0f172a] text-white border-r border-slate-800 z-30">
+      <aside className="no-print hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 bg-slate-900 text-white border-r border-slate-800 z-30">
         <div className="p-4 flex items-center gap-3 border-b border-slate-800">
-          <Logo size={36} />
+          <Logo size={34} />
           <div className="min-w-0">
-            <span className="text-lg font-bold tracking-tight text-white block truncate">
-              Escala<span className="text-[#0d9488]">Pro</span>
+            <span className="text-base font-semibold tracking-tight text-white block truncate">
+              Escala<span className="text-teal-400">Pro</span>
             </span>
-            <span className="text-[11px] text-slate-400 block truncate">
+            <span className="text-xs text-slate-400 block truncate">
               {state.manager.sectorName || 'Gestão'} Hospitalar
             </span>
           </div>
@@ -1786,9 +1786,9 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => updateNav({ activePage: item.id })}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? 'bg-[#0d9488] text-white shadow-sm'
+                    ? 'bg-teal-700 text-white font-semibold'
                     : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
                 }`}
               >
@@ -1800,33 +1800,11 @@ export default function App() {
         </nav>
 
         <div className="p-3.5 border-t border-slate-800 space-y-2">
-          {!accessContext.isReadOnlyCollaborator && (
-            <>
-              <button
-                type="button"
-                onClick={() => handleOpenQuickLeaveWizard(null, 'ATESTADO')}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-bold transition-colors cursor-pointer"
-              >
-                <FileWarning className="w-4 h-4 shrink-0" />
-                <span className="truncate">+ Atestado / Horas</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setModalEmployeeTarget('NEW')}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-xs font-bold transition-colors cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4 shrink-0" />
-                <span className="truncate">+ Novo Colaborador</span>
-              </button>
-            </>
-          )}
-
           {!isInstalled && isInstallable && (
             <button
               type="button"
               onClick={installApp}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-teal-400 shrink-0" />
               <span className="truncate">Instalar App</span>
@@ -1834,12 +1812,12 @@ export default function App() {
           )}
 
           {/* Conta Conectada & Botão Trocar de Usuário */}
-          <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+          <div className="pt-1 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-bold text-white truncate">
+              <p className="text-xs font-semibold text-white truncate">
                 {state.manager.name || currentUser.name}
               </p>
-              <p className="text-[10px] text-slate-400 truncate flex items-center gap-1">
+              <p className="text-[11px] text-slate-400 truncate flex items-center gap-1">
                 <Cloud className="w-3 h-3 shrink-0 text-teal-400" />
                 <span className="truncate">{currentUser.email}</span>
               </p>
@@ -1848,7 +1826,7 @@ export default function App() {
               type="button"
               onClick={handleLogout}
               title="Trocar de Usuário / Sair"
-              className="p-2 rounded-lg bg-slate-800 hover:bg-red-950/80 text-slate-300 hover:text-red-300 transition-colors cursor-pointer shrink-0"
+              className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
@@ -1858,37 +1836,38 @@ export default function App() {
 
       {/* ÁREA PRINCIPAL (Desktop com margem esquerda w-60) */}
       <div className="flex-1 min-w-0 w-full max-w-full md:pl-60 flex flex-col min-h-screen overflow-x-clip">
-        {/* TOP BAR LIMPA E SIMPLES */}
-        <header className="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe w-full max-w-full shadow-xs">
-          <div className="px-3.5 sm:px-4 md:px-6 min-h-[58px] py-2 flex items-center justify-between gap-2 sm:gap-3 w-full max-w-full">
+        {/* TOP BAR CONTEXTUAL LIMPA (Sem botão global + Colaborador) */}
+        <header className="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe w-full max-w-full">
+          <div className="px-3.5 sm:px-4 md:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3 w-full max-w-full">
             {/* Identificação simples do Hospital e Setor */}
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <div className="md:hidden shrink-0">
-                <Logo size={30} />
+                <Logo size={28} />
               </div>
-              <div className="hidden md:flex w-9 h-9 rounded-xl bg-teal-50 border border-teal-200/80 items-center justify-center text-teal-700 shrink-0">
+              <div className="hidden md:flex w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 items-center justify-center text-slate-700 shrink-0">
                 <Building2 className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm md:text-base font-bold text-slate-900 truncate leading-tight">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold tracking-tight text-slate-900 truncate">
                     {state.manager.hospitalName || 'Hospital / Instituição de Saúde'}
                   </span>
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
+                  <span className="hidden sm:inline text-xs text-slate-400">·</span>
+                  <span className="hidden sm:inline text-xs font-medium text-teal-700 truncate">
                     {state.manager.sectorName || 'Geral'}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
+                <p className="text-xs text-slate-500 truncate leading-tight">
                   {state.manager.name || currentUser.name}
                   {state.manager.role ? ` · ${state.manager.role}` : ''}
                 </p>
               </div>
             </div>
 
-            {/* Ações rápidas à direita (Sem seletor de Perfil Administrador no topo) */}
+            {/* Status / Sincronização discreta à direita */}
             <div className="flex items-center gap-2 shrink-0">
               {!isOnline && (
-                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-700">
                   <WifiOff className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Offline</span>
                 </span>
@@ -1899,30 +1878,15 @@ export default function App() {
                 onClick={handleManualCloudSync}
                 disabled={isCheckingVerification}
                 title="Sincronizar dados"
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 border border-slate-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer disabled:opacity-60 shrink-0"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 text-teal-600 ${
-                    isCheckingVerification ? 'animate-spin' : ''
+                  className={`w-3.5 h-3.5 text-slate-500 ${
+                    isCheckingVerification ? 'animate-spin text-teal-700' : ''
                   }`}
                 />
                 <span className="hidden sm:inline">Sincronizar</span>
               </button>
-
-              {!accessContext.isReadOnlyCollaborator && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewEmployeeUnitId(
-                      accessContext.isLeader ? accessContext.allowedUnitIds[0] || null : null
-                    );
-                    setModalEmployeeTarget('NEW');
-                  }}
-                  className="px-3 py-2 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  + Colaborador
-                </button>
-              )}
             </div>
           </div>
         </header>
@@ -1930,8 +1894,8 @@ export default function App() {
         {/* CONTEÚDO DA TELA ATIVA */}
         <main className="flex-1 min-w-0 p-3.5 sm:p-4 md:p-6 pb-24 md:pb-10 max-w-[1440px] w-full mx-auto space-y-5 overflow-x-clip">
           {syncNoticeMsg && (
-            <div className="no-print p-3.5 rounded-2xl bg-teal-50 border border-teal-200 text-teal-900 text-xs font-semibold flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
+            <div className="no-print p-3 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs font-medium flex items-center gap-2 shadow-xs">
+              <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
               <span>{syncNoticeMsg}</span>
             </div>
           )}
@@ -2032,7 +1996,7 @@ export default function App() {
 
       {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA (6 ABAS DIRETAS NO MOBILE < 768px) */}
       <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe">
-        <div className="grid grid-cols-6 items-center h-16">
+        <div className="grid grid-cols-6 items-center h-15">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = navContext.activePage === item.id;
@@ -2042,11 +2006,11 @@ export default function App() {
                 type="button"
                 onClick={() => updateNav({ activePage: item.id })}
                 className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
-                  isActive ? 'text-[#0d9488]' : 'text-slate-500 hover:text-slate-900'
+                  isActive ? 'text-teal-700 font-semibold' : 'text-slate-500 hover:text-slate-900 font-medium'
                 }`}
               >
                 <Icon className="w-4 h-4" />
-                <span className="text-[10px] font-bold tracking-tight mt-1 whitespace-nowrap">
+                <span className="text-[10px] tracking-tight mt-1 whitespace-nowrap">
                   {item.shortLabel}
                 </span>
               </button>

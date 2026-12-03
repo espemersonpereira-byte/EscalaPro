@@ -11,6 +11,7 @@ import {
 } from '../types';
 import {
   computeRegimeShiftForDay,
+  formatHourBankBalance,
   formatIsoDate,
   getDaysInMonth,
   getYearMonthKey,
@@ -91,7 +92,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const ymKey = getYearMonthKey(year, monthIndex0);
   const shortSelectedDate = `${String(day).padStart(2, '0')}/${String(monthIndex0 + 1).padStart(2, '0')}`;
 
-  // Obtém o status efetivo de um colaborador na data selecionada
   const getEmployeeStatusOnDate = (emp: Employee, y: number, m0: number, d: number): ShiftStatus => {
     const k = getYearMonthKey(y, m0);
     const saved = state.schedules[k]?.[emp.id]?.[d]?.status;
@@ -99,7 +99,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     return computeRegimeShiftForDay(emp, y, m0, d);
   };
 
-  // Obtém a unidade efetiva de um colaborador somente na data selecionada (respeitando direcionamento pontual)
   const getEmployeeUnitOnDate = (emp: Employee, y: number, m0: number, d: number): string => {
     const k = getYearMonthKey(y, m0);
     const overrideId = state.schedules[k]?.[emp.id]?.[d]?.unitOverrideId;
@@ -113,7 +112,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     return state.units.find((u) => u.id === unitId)?.name || 'Setor';
   };
 
-  // Cálculo dos KPIs do mês e do dia selecionado
   const kpiStats = useMemo(() => {
     const activeEmployees = state.employees.filter((e) => e.active);
     let shiftsOnSelectedDate = 0;
@@ -141,7 +139,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       }
     }
 
-    // Verifica postos descobertos no dia selecionado (considerando direcionamento pontual de setor)
     let uncoveredUnitsCount = 0;
     for (const unit of state.units) {
       const unitEmployees = activeEmployees.filter(
@@ -283,14 +280,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Cabeçalho de Boas-vindas e Seletor Rápido de Data */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-5 md:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-        <div className="flex items-center gap-4">
+    <div className="space-y-5">
+      {/* Cabeçalho Contextual da Aba Início (Título à esquerda + Seletor de Data + 1 CTA Primário) */}
+      <section className="bg-white rounded-xl border border-slate-200 p-4 md:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shadow-xs">
+        <div className="flex items-center gap-3.5 min-w-0">
           <button
             type="button"
             onClick={() => onNavigate({ activePage: 'configuracoes' })}
-            className="w-14 h-14 rounded-full bg-slate-900 text-white border-2 border-[#0d9488] flex items-center justify-center font-bold text-lg overflow-hidden shrink-0 cursor-pointer"
+            className="w-11 h-11 rounded-full bg-slate-900 text-white border border-slate-300 flex items-center justify-center font-semibold text-sm overflow-hidden shrink-0 cursor-pointer"
             title="Editar perfil do gestor"
           >
             {state.manager.avatarBase64 ? (
@@ -305,43 +302,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
           </button>
 
-          <div>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 font-medium">
-              <span>{state.manager.hospitalName || 'Hospital'}</span>
-              <span aria-hidden="true">·</span>
-              <span>{state.manager.role}</span>
-              <span aria-hidden="true">·</span>
-              <span>Setor {state.manager.sectorName}</span>
-            </div>
-            <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight mt-0.5">
-              Olá, {state.manager.name || 'Gestor(a)'}
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight text-slate-900 truncate">
+              Plantão do Dia — {state.manager.name || 'Gestor(a)'}
             </h1>
-            <p className="text-xs md:text-sm text-slate-600 capitalize mt-0.5">
-              Painel Vivo do Plantão — {formattedSelectedDate}
+            <p className="text-xs text-slate-500 capitalize truncate tabular-nums">
+              {formattedSelectedDate} · {state.manager.hospitalName || 'Hospital'}
             </p>
           </div>
         </div>
 
-        {/* Seletor rápido de data (Hoje, Amanhã ou escolher dia) + Lançamento Rápido de Atestado/Horas */}
+        {/* Seletor de data + 1 único botão sólido primário na tela */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {onOpenQuickLeaveWizard && (
-            <button
-              type="button"
-              onClick={() => onOpenQuickLeaveWizard(null, 'ATESTADO')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
-            >
-              <FileWarning className="w-4 h-4" />
-              <span>Lançar Atestado / Horas</span>
-            </button>
-          )}
-          <div className="flex flex-wrap items-center gap-2 bg-slate-100 p-1.5 rounded-xl border border-slate-200">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
             <button
               type="button"
               onClick={() => setSelectedDateIso(todayIso)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 selectedDateIso === todayIso
-                  ? 'bg-[#0f172a] text-white shadow-xs'
-                  : 'text-slate-700 hover:bg-white'
+                  ? 'bg-white text-teal-700 font-semibold shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Hoje
@@ -349,16 +329,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={() => setSelectedDateIso(tomorrowIso)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 selectedDateIso === tomorrowIso
-                  ? 'bg-[#0f172a] text-white shadow-xs'
-                  : 'text-slate-700 hover:bg-white'
+                  ? 'bg-white text-teal-700 font-semibold shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Amanhã
             </button>
-            <div className="relative flex items-center">
-              <Calendar className="w-4 h-4 text-teal-700 absolute left-3 pointer-events-none" />
+            <div className="relative flex items-center min-w-0">
+              <Calendar className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 pointer-events-none" />
               <input
                 type="date"
                 value={selectedDateIso}
@@ -366,15 +346,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   if (e.target.value) setSelectedDateIso(e.target.value);
                 }}
                 aria-label="Escolher data do plantão"
-                className="pl-9 pr-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-900 font-medium text-base focus:outline-none focus:ring-2 focus:ring-teal-600 cursor-pointer"
+                className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-md pl-8 pr-2.5 py-1 text-xs font-medium text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 cursor-pointer"
               />
             </div>
           </div>
+
+          {onOpenQuickLeaveWizard && (
+            <button
+              type="button"
+              onClick={() => onOpenQuickLeaveWizard(null, 'ATESTADO')}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FileWarning className="w-3.5 h-3.5" />
+              <span>+ Lançar Atestado / Horas</span>
+            </button>
+          )}
         </div>
       </section>
 
-      {/* 4 Cards KPI Simples e Diretos */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4">
+      {/* 4 Cards KPI Sóbrios com Números Tabulares */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <button
           type="button"
           onClick={() =>
@@ -385,20 +376,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               highlightAbsencesReport: false,
             })
           }
-          className="text-left bg-white hover:bg-slate-50/80 rounded-2xl border border-slate-200 p-4 md:p-5 transition-colors cursor-pointer group"
+          className="text-left bg-white hover:bg-slate-50/80 rounded-xl border border-slate-200 p-4 transition-colors cursor-pointer shadow-xs"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Colaboradores Ativos</span>
-            <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center group-hover:bg-teal-600 group-hover:text-white transition-colors">
-              <Users className="w-4 h-4" />
-            </div>
+            <span className="text-xs font-medium text-slate-500">Equipe Ativa</span>
+            <Users className="w-4 h-4 text-slate-400" />
           </div>
-          <p className="text-2xl md:text-3xl font-bold text-slate-900 tabular-nums mt-2">
+          <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-1.5">
             {kpiStats.activeCount}
           </p>
-          <p className="text-xs text-teal-700 font-medium mt-1">
-            Ver equipe →
-          </p>
+          <p className="text-xs text-teal-700 font-medium mt-1">Ver equipe →</p>
         </button>
 
         <button
@@ -410,20 +397,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               onlyUncoveredDaysInSchedule: false,
             })
           }
-          className="text-left bg-white hover:bg-slate-50/80 rounded-2xl border border-slate-200 p-4 md:p-5 transition-colors cursor-pointer group"
+          className="text-left bg-white hover:bg-slate-50/80 rounded-xl border border-slate-200 p-4 transition-colors cursor-pointer shadow-xs"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Plantões no Dia</span>
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-colors">
-              <UserCheck className="w-4 h-4" />
-            </div>
+            <span className="text-xs font-medium text-slate-500">Plantões no Dia</span>
+            <UserCheck className="w-4 h-4 text-slate-400" />
           </div>
-          <p className="text-2xl md:text-3xl font-bold text-slate-900 tabular-nums mt-2">
+          <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-1.5">
             {kpiStats.shiftsOnSelectedDate}
           </p>
-          <p className="text-xs text-indigo-700 font-medium mt-1">
-            Ver escala →
-          </p>
+          <p className="text-xs text-teal-700 font-medium mt-1">Ver escala →</p>
         </button>
 
         <button
@@ -436,20 +419,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               highlightAbsencesReport: true,
             })
           }
-          className="text-left bg-white hover:bg-slate-50/80 rounded-2xl border border-slate-200 p-4 md:p-5 transition-colors cursor-pointer group"
+          className="text-left bg-white hover:bg-slate-50/80 rounded-xl border border-slate-200 p-4 transition-colors cursor-pointer shadow-xs"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Faltas no Mês</span>
-            <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center group-hover:bg-red-600 group-hover:text-white transition-colors">
-              <UserX className="w-4 h-4" />
-            </div>
+            <span className="text-xs font-medium text-slate-500">Faltas no Mês</span>
+            <UserX className="w-4 h-4 text-slate-400" />
           </div>
-          <p className="text-2xl md:text-3xl font-bold text-slate-900 tabular-nums mt-2">
+          <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-1.5">
             {kpiStats.absencesInMonth}
           </p>
-          <p className="text-xs text-red-600 font-medium mt-1">
-            Ver faltas →
-          </p>
+          <p className="text-xs text-slate-500 font-medium mt-1">Ver ocorrências →</p>
         </button>
 
         <button
@@ -462,74 +441,70 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               highlightAbsencesReport: false,
             })
           }
-          className="text-left bg-white hover:bg-slate-50/80 rounded-2xl border border-slate-200 p-4 md:p-5 transition-colors cursor-pointer group"
+          className="text-left bg-white hover:bg-slate-50/80 rounded-xl border border-slate-200 p-4 transition-colors cursor-pointer shadow-xs"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Atestados Ativos</span>
-            <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:bg-amber-500 group-hover:text-white transition-colors">
-              <FileWarning className="w-4 h-4" />
-            </div>
+            <span className="text-xs font-medium text-slate-500">Atestados Ativos</span>
+            <FileWarning className="w-4 h-4 text-slate-400" />
           </div>
-          <p className="text-2xl md:text-3xl font-bold text-slate-900 tabular-nums mt-2">
+          <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-1.5">
             {kpiStats.activeCertificatesCount}
           </p>
-          <p className="text-xs text-amber-700 font-medium mt-1">
-            Ver afastados →
-          </p>
+          <p className="text-xs text-slate-500 font-medium mt-1">Ver afastados →</p>
         </button>
       </section>
 
-      {/* Banner Interativo de Postos Descobertos (caso haja déficit no dia) */}
+      {/* Banner Discreto de Postos Descobertos (caso haja déficit no dia) */}
       {kpiStats.uncoveredUnitsCount > 0 && (
-        <button
-          type="button"
-          onClick={() =>
-            onNavigate({
-              activePage: 'escala',
-              onlyUncoveredDaysInSchedule: true,
-            })
-          }
-          className="w-full text-left bg-red-50 hover:bg-red-100/80 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors cursor-pointer"
-        >
+        <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
+            <span className="rounded-md px-2 py-0.5 text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0 tabular-nums">
+              Déficit ({kpiStats.uncoveredUnitsCount})
+            </span>
             <div>
-              <h2 className="text-sm font-bold text-red-900">
-                Atenção: {kpiStats.uncoveredUnitsCount}{' '}
+              <h2 className="text-sm font-semibold text-slate-800">
+                {kpiStats.uncoveredUnitsCount}{' '}
                 {kpiStats.uncoveredUnitsCount === 1
-                  ? 'unidade está com posto descoberto'
-                  : 'unidades estão com postos descobertos'}{' '}
-                nesta data
+                  ? 'setor está com cobertura abaixo do mínimo'
+                  : 'setores estão com cobertura abaixo do mínimo'}{' '}
+                em <span className="tabular-nums">{shortSelectedDate}</span>
               </h2>
-              <p className="text-xs text-red-700 mt-0.5">
-                Toque aqui para abrir a Escala filtrada nos dias com déficit e convocar folguistas.
+              <p className="text-xs text-slate-500">
+                Abra a escala filtrada nos dias com déficit para alocar folguistas.
               </p>
             </div>
           </div>
-          <span className="text-xs font-bold text-red-800 underline whitespace-nowrap">
-            Resolver Déficit na Escala →
-          </span>
-        </button>
+          <button
+            type="button"
+            onClick={() =>
+              onNavigate({
+                activePage: 'escala',
+                onlyUncoveredDaysInSchedule: true,
+              })
+            }
+            className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium whitespace-nowrap cursor-pointer shrink-0"
+          >
+            Resolver na Escala →
+          </button>
+        </div>
       )}
 
-      {/* Blocos Separados por Unidade / Sub-setor */}
-      <section className="space-y-4">
+      {/* Setores em Lista Limpa (FIM DO CARD-CEPTION: Apenas 1 card externo por setor, linhas com divide-y) */}
+      <section className="space-y-3.5">
         {redirectToast && (
-          <div className="p-3.5 rounded-2xl bg-teal-50 border border-teal-200 text-teal-900 text-xs font-semibold flex items-center gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
+          <div className="p-3 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs font-medium flex items-center gap-2 shadow-xs">
+            <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
             <span>{redirectToast}</span>
           </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              Quem Está de Plantão por Unidade
+            <h2 className="text-sm font-semibold text-slate-800">
+              Cobertura por Setor (<span className="tabular-nums">{shortSelectedDate}</span>)
             </h2>
             <p className="text-xs text-slate-500">
-              Toque no profissional para ver o prontuário ou em <strong>Setor</strong> para direcioná-lo apenas no dia {shortSelectedDate}
+              Toque no colaborador para abrir o prontuário ou remaneje o setor para hoje
             </p>
           </div>
           {onUpdateScheduleCell &&
@@ -538,15 +513,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => openRedirectModal()}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer shrink-0 tabular-nums"
               >
-                <ArrowLeftRight className="w-3.5 h-3.5 text-teal-400" />
+                <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500" />
                 <span>Direcionar Setor ({shortSelectedDate})</span>
               </button>
             )}
         </div>
 
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           {state.units.map((unit: HospitalUnit) => {
             const unitEmployees = state.employees.filter(
               (e) => e.active && getEmployeeUnitOnDate(e, year, monthIndex0, day) === unit.id
@@ -591,11 +566,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             return (
               <div
                 key={unit.id}
-                className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col justify-between"
+                className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between"
               >
-                {/* Cabeçalho da Unidade */}
                 <div>
-                  <div className="p-4 md:p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/60">
+                  {/* Cabeçalho do Card do Setor */}
+                  <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() =>
@@ -605,37 +580,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           onlyUncoveredDaysInSchedule: false,
                         })
                       }
-                      className="flex items-center gap-2.5 text-left group cursor-pointer"
+                      className="flex items-center gap-2.5 text-left group cursor-pointer min-w-0"
                     >
-                      <div className="w-9 h-9 rounded-xl bg-slate-900 text-teal-400 flex items-center justify-center shrink-0">
-                        <Building2 className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <h3 className="text-base font-bold text-slate-900 group-hover:text-teal-700 transition-colors">
+                      <Building2 className="w-4 h-4 text-teal-700 shrink-0" />
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-slate-800 group-hover:text-teal-700 transition-colors truncate">
                           {unit.name}
                         </h3>
-                        <p className="text-xs text-slate-500">
-                          Funcionamento {unit.shiftMode} · {unitEmployees.length}{' '}
-                          {unitEmployees.length === 1 ? 'funcionário' : 'funcionários'} · Mín.:{' '}
+                        <p className="text-xs text-slate-500 tabular-nums">
+                          {unit.shiftMode} · {unitEmployees.length}{' '}
+                          {unitEmployees.length === 1 ? 'colaborador' : 'colaboradores'} · Mín.{' '}
                           {dayNeeded}D / {nightNeeded}N
                         </p>
                       </div>
                     </button>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                       {onOpenNewEmployeeForUnit && (
                         <button
                           type="button"
                           onClick={() => onOpenNewEmployeeForUnit(unit.id)}
-                          title={`Cadastrar funcionário no setor ${unit.name}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-teal-50 text-teal-700 border border-slate-200 hover:border-teal-300 text-xs font-bold transition-colors cursor-pointer"
+                          title={`Cadastrar colaborador no setor ${unit.name}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
                         >
-                          <UserPlus className="w-3.5 h-3.5" />
-                          <span>+ Funcionário</span>
+                          <UserPlus className="w-3.5 h-3.5 text-slate-500" />
+                          <span>+ Colaborador</span>
                         </button>
                       )}
 
-                      {/* Indicador Visual de Cobertura */}
                       <button
                         type="button"
                         onClick={() =>
@@ -645,238 +617,207 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             onlyUncoveredDaysInSchedule: !isUnitComplete,
                           })
                         }
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer tabular-nums ${
+                        className={`rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums cursor-pointer ${
                           isUnitComplete
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-                            : 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100'
+                            ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                            : 'bg-rose-50 text-rose-700 border border-rose-200'
                         }`}
                       >
-                        {isUnitComplete ? (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>
-                              {dayShiftTeam.length + nightShiftTeam.length}/
-                              {dayNeeded + nightNeeded} · Completo
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
-                            <span>
-                              {dayShiftTeam.length + nightShiftTeam.length}/
-                              {dayNeeded + nightNeeded} · Falta{' '}
-                              {dayDeficit + nightDeficit}
-                            </span>
-                          </>
-                        )}
+                        {dayShiftTeam.length + nightShiftTeam.length}/{dayNeeded + nightNeeded}{' '}
+                        {isUnitComplete ? 'Completo' : `Falta ${dayDeficit + nightDeficit}`}
                       </button>
                     </div>
                   </div>
 
-                  {/* Corpo com Turno Diurno e Turno Noturno */}
-                  <div className="p-4 md:p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Coluna Turno Diurno */}
-                    {unit.shiftMode !== 'NOTURNO' && (
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between text-xs font-bold text-slate-700 pb-1 border-b border-slate-100">
-                          <span className="inline-flex items-center gap-1.5 text-teal-800">
-                            <Sun className="w-3.5 h-3.5 text-teal-600" />
-                            Turno Diurno
-                          </span>
-                          <span
-                            className={`tabular-nums ${
-                              dayDeficit > 0 ? 'text-red-600' : 'text-slate-500'
-                            }`}
-                          >
-                            {dayShiftTeam.length}/{dayNeeded} escalados
-                          </span>
-                        </div>
+                  {/* SEÇÃO TURNO DIURNO (Sem caixas aninhadas, apenas cabeçalho leve + linhas divide-y) */}
+                  {unit.shiftMode !== 'NOTURNO' && (
+                    <div>
+                      <div className="bg-slate-50/80 px-4 py-2 border-y border-slate-100 text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Sun className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Turno Diurno</span>
+                        </span>
+                        <span
+                          className={`tabular-nums ${
+                            dayDeficit > 0 ? 'text-rose-700 font-semibold' : 'text-slate-500'
+                          }`}
+                        >
+                          {dayShiftTeam.length}/{dayNeeded}
+                        </span>
+                      </div>
 
-                        {dayShiftTeam.length === 0 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onNavigate({
-                                activePage: 'escala',
-                                selectedUnitFilter: unit.id,
-                                selectedShiftFilter: 'Diurno',
-                              })
-                            }
-                            className="w-full p-3 rounded-xl border border-dashed border-red-300 bg-red-50/50 text-xs text-red-700 font-medium text-left hover:bg-red-50 cursor-pointer"
-                          >
-                            Nenhum profissional escalado no Diurno. Toque para escalar →
-                          </button>
-                        ) : (
-                          <div className="space-y-2">
-                            {dayShiftTeam.map((emp) => {
-                              const cell = state.schedules[ymKey]?.[emp.id]?.[day];
-                              const effectiveUnitId = getEmployeeUnitOnDate(emp, year, monthIndex0, day);
-                              const isRedirectedToday = effectiveUnitId !== emp.unitId;
-                              return (
-                                <div
-                                  key={emp.id}
-                                  className={`w-full p-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2 ${
-                                    isRedirectedToday
-                                      ? 'border-cyan-300 bg-cyan-50/40'
-                                      : 'border-slate-200 hover:border-teal-600 hover:bg-teal-50/30'
-                                  }`}
+                      {dayShiftTeam.length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigate({
+                              activePage: 'escala',
+                              selectedUnitFilter: unit.id,
+                              selectedShiftFilter: 'Diurno',
+                            })
+                          }
+                          className="w-full px-4 py-3 text-xs text-rose-700 hover:bg-rose-50/40 text-left font-medium transition-colors cursor-pointer"
+                        >
+                          Nenhum profissional escalado no Diurno. Toque para escalar →
+                        </button>
+                      ) : (
+                        <div className="divide-y divide-slate-100">
+                          {dayShiftTeam.map((emp) => {
+                            const cell = state.schedules[ymKey]?.[emp.id]?.[day];
+                            const effectiveUnitId = getEmployeeUnitOnDate(emp, year, monthIndex0, day);
+                            const isRedirectedToday = effectiveUnitId !== emp.unitId;
+                            return (
+                              <div
+                                key={emp.id}
+                                className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenEmployeeModal(emp.id)}
+                                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                                 >
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenEmployeeModal(emp.id)}
-                                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                                  >
-                                    <div className="w-8 h-8 rounded-full bg-teal-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                                      {getInitials(emp.name)}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <p className="text-xs font-bold text-slate-900 truncate">
-                                        {emp.name}
+                                  <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center shrink-0">
+                                    {getInitials(emp.name)}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-semibold text-slate-900 truncate">
+                                      {emp.name}
+                                    </p>
+                                    <p className="text-xs text-slate-500 truncate tabular-nums">
+                                      {emp.role} · {emp.workHours} · BH {formatHourBankBalance(emp.hourBankBalance)}
+                                    </p>
+                                    {isRedirectedToday && (
+                                      <p className="text-[11px] font-medium text-teal-700 truncate tabular-nums">
+                                        Remanejado em {shortSelectedDate} (Origem: {getUnitName(emp.unitId)})
                                       </p>
-                                      <p className="text-[11px] text-slate-500 truncate">
-                                        {emp.role} · {emp.workHours}
-                                      </p>
-                                      {isRedirectedToday && (
-                                        <p className="text-[10px] font-bold text-cyan-800 truncate mt-0.5">
-                                          Só em {shortSelectedDate} · origem: {getUnitName(emp.unitId)}
-                                        </p>
-                                      )}
-                                    </div>
-                                  </button>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    {cell?.status === 'TR' && (
-                                      <span className="text-[10px] font-bold text-violet-700">
-                                        Permuta
-                                      </span>
-                                    )}
-                                    {onUpdateScheduleCell && state.units.length > 1 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => openRedirectModal(emp)}
-                                        title={`Direcionar ${emp.name} para outro setor apenas em ${shortSelectedDate}`}
-                                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-teal-600 text-slate-700 hover:text-white border border-slate-200 hover:border-teal-600 text-[11px] font-bold transition-colors cursor-pointer"
-                                      >
-                                        <ArrowLeftRight className="w-3 h-3" />
-                                        <span>Setor</span>
-                                      </button>
                                     )}
                                   </div>
+                                </button>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="rounded-md px-2 py-0.5 text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                    {cell?.status === 'TR' ? 'TR' : 'D'}
+                                  </span>
+                                  {onUpdateScheduleCell && state.units.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openRedirectModal(emp)}
+                                      title={`Direcionar ${emp.name} para outro setor apenas em ${shortSelectedDate}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
+                                    >
+                                      <ArrowLeftRight className="w-3 h-3 text-slate-400" />
+                                      <span>Setor</span>
+                                    </button>
+                                  )}
                                 </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Coluna Turno Noturno */}
-                    {unit.shiftMode !== 'DIURNO' && (
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between text-xs font-bold text-slate-700 pb-1 border-b border-slate-100">
-                          <span className="inline-flex items-center gap-1.5 text-indigo-900">
-                            <Moon className="w-3.5 h-3.5 text-indigo-600" />
-                            Turno Noturno
-                          </span>
-                          <span
-                            className={`tabular-nums ${
-                              nightDeficit > 0 ? 'text-red-600' : 'text-slate-500'
-                            }`}
-                          >
-                            {nightShiftTeam.length}/{nightNeeded} escalados
-                          </span>
+                              </div>
+                            );
+                          })}
                         </div>
+                      )}
+                    </div>
+                  )}
 
-                        {nightShiftTeam.length === 0 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onNavigate({
-                                activePage: 'escala',
-                                selectedUnitFilter: unit.id,
-                                selectedShiftFilter: 'Noturno',
-                              })
-                            }
-                            className="w-full p-3 rounded-xl border border-dashed border-red-300 bg-red-50/50 text-xs text-red-700 font-medium text-left hover:bg-red-50 cursor-pointer"
-                          >
-                            Nenhum profissional escalado no Noturno. Toque para escalar →
-                          </button>
-                        ) : (
-                          <div className="space-y-2">
-                            {nightShiftTeam.map((emp) => {
-                              const cell = state.schedules[ymKey]?.[emp.id]?.[day];
-                              const effectiveUnitId = getEmployeeUnitOnDate(emp, year, monthIndex0, day);
-                              const isRedirectedToday = effectiveUnitId !== emp.unitId;
-                              return (
-                                <div
-                                  key={emp.id}
-                                  className={`w-full p-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2 ${
-                                    isRedirectedToday
-                                      ? 'border-cyan-300 bg-cyan-50/40'
-                                      : 'border-slate-200 hover:border-indigo-600 hover:bg-indigo-50/30'
-                                  }`}
+                  {/* SEÇÃO TURNO NOTURNO (Sem caixas aninhadas, apenas cabeçalho leve + linhas divide-y) */}
+                  {unit.shiftMode !== 'DIURNO' && (
+                    <div>
+                      <div className="bg-slate-50/80 px-4 py-2 border-y border-slate-100 text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Moon className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>Turno Noturno</span>
+                        </span>
+                        <span
+                          className={`tabular-nums ${
+                            nightDeficit > 0 ? 'text-rose-700 font-semibold' : 'text-slate-500'
+                          }`}
+                        >
+                          {nightShiftTeam.length}/{nightNeeded}
+                        </span>
+                      </div>
+
+                      {nightShiftTeam.length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigate({
+                              activePage: 'escala',
+                              selectedUnitFilter: unit.id,
+                              selectedShiftFilter: 'Noturno',
+                            })
+                          }
+                          className="w-full px-4 py-3 text-xs text-rose-700 hover:bg-rose-50/40 text-left font-medium transition-colors cursor-pointer"
+                        >
+                          Nenhum profissional escalado no Noturno. Toque para escalar →
+                        </button>
+                      ) : (
+                        <div className="divide-y divide-slate-100">
+                          {nightShiftTeam.map((emp) => {
+                            const cell = state.schedules[ymKey]?.[emp.id]?.[day];
+                            const effectiveUnitId = getEmployeeUnitOnDate(emp, year, monthIndex0, day);
+                            const isRedirectedToday = effectiveUnitId !== emp.unitId;
+                            return (
+                              <div
+                                key={emp.id}
+                                className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition-colors"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenEmployeeModal(emp.id)}
+                                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                                 >
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenEmployeeModal(emp.id)}
-                                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                                  >
-                                    <div className="w-8 h-8 rounded-full bg-indigo-700 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                                      {getInitials(emp.name)}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <p className="text-xs font-bold text-slate-900 truncate">
-                                        {emp.name}
+                                  <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center shrink-0">
+                                    {getInitials(emp.name)}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-semibold text-slate-900 truncate">
+                                      {emp.name}
+                                    </p>
+                                    <p className="text-xs text-slate-500 truncate tabular-nums">
+                                      {emp.role} · {emp.workHours} · BH {formatHourBankBalance(emp.hourBankBalance)}
+                                    </p>
+                                    {isRedirectedToday && (
+                                      <p className="text-[11px] font-medium text-teal-700 truncate tabular-nums">
+                                        Remanejado em {shortSelectedDate} (Origem: {getUnitName(emp.unitId)})
                                       </p>
-                                      <p className="text-[11px] text-slate-500 truncate">
-                                        {emp.role} · {emp.workHours}
-                                      </p>
-                                      {isRedirectedToday && (
-                                        <p className="text-[10px] font-bold text-cyan-800 truncate mt-0.5">
-                                          Só em {shortSelectedDate} · origem: {getUnitName(emp.unitId)}
-                                        </p>
-                                      )}
-                                    </div>
-                                  </button>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    {cell?.status === 'TR' && (
-                                      <span className="text-[10px] font-bold text-violet-700">
-                                        Permuta
-                                      </span>
-                                    )}
-                                    {onUpdateScheduleCell && state.units.length > 1 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => openRedirectModal(emp)}
-                                        title={`Direcionar ${emp.name} para outro setor apenas em ${shortSelectedDate}`}
-                                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-700 text-slate-700 hover:text-white border border-slate-200 hover:border-indigo-700 text-[11px] font-bold transition-colors cursor-pointer"
-                                      >
-                                        <ArrowLeftRight className="w-3 h-3" />
-                                        <span>Setor</span>
-                                      </button>
                                     )}
                                   </div>
+                                </button>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="rounded-md px-2 py-0.5 text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    {cell?.status === 'TR' ? 'TR' : 'N'}
+                                  </span>
+                                  {onUpdateScheduleCell && state.units.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openRedirectModal(emp)}
+                                      title={`Direcionar ${emp.name} para outro setor apenas em ${shortSelectedDate}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
+                                    >
+                                      <ArrowLeftRight className="w-3 h-3 text-slate-400" />
+                                      <span>Setor</span>
+                                    </button>
+                                  )}
                                 </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Rodapé Recolhível: Quem está de Folga, Férias, Atestado ou Falta no dia */}
-                <div className="border-t border-slate-100 bg-slate-50/50 px-4 py-2.5">
+                <div className="border-t border-slate-100 bg-slate-50/40">
                   <button
                     type="button"
                     onClick={() => toggleOffList(unit.id)}
-                    className="w-full flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 py-1 cursor-pointer"
+                    className="w-full px-4 py-2 flex items-center justify-between text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
                   >
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
                       <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      <span>
-                        Folgas, Férias e Afastamentos no dia ({offOrAwayTeam.length})
-                      </span>
+                      <span>Folgas, Férias e Afastamentos ({offOrAwayTeam.length})</span>
                     </span>
                     {isOffExpanded ? (
                       <ChevronUp className="w-4 h-4" />
@@ -886,9 +827,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </button>
 
                   {isOffExpanded && (
-                    <div className="pt-2 pb-1 space-y-1.5">
+                    <div className="divide-y divide-slate-100 border-t border-slate-100 bg-white">
                       {offOrAwayTeam.length === 0 ? (
-                        <p className="text-xs text-slate-500 py-1">
+                        <p className="text-xs text-slate-500 px-4 py-2.5">
                           Todos os colaboradores desta unidade estão escalados hoje.
                         </p>
                       ) : (
@@ -899,18 +840,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                               key={employee.id}
                               type="button"
                               onClick={() => onOpenEmployeeModal(employee.id)}
-                              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-300 text-left cursor-pointer"
+                              className="w-full px-4 py-2 flex items-center justify-between hover:bg-slate-50 text-left cursor-pointer"
                             >
                               <div className="min-w-0">
-                                <span className="text-xs font-semibold text-slate-800">
+                                <span className="text-xs font-medium text-slate-800">
                                   {employee.name}
                                 </span>
-                                <span className="text-[11px] text-slate-500 ml-2">
+                                <span className="text-xs text-slate-500 ml-2">
                                   {employee.role}
                                 </span>
                               </div>
                               <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${meta.bgClass} ${meta.textClass}`}
+                                className={`rounded-md px-2 py-0.5 text-xs font-semibold ${meta.bgClass} ${meta.textClass}`}
                               >
                                 {meta.shortLabel} ({meta.code})
                               </span>
@@ -929,27 +870,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {/* MODAL DE DIRECIONAMENTO PONTUAL DE SETOR (SOMENTE NA DATA SELECIONADA) */}
       {redirectModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-lg overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="bg-white border-b border-slate-200 px-5 py-4 flex items-center justify-between shrink-0">
               <div>
-                <p className="text-xs text-teal-400 font-bold uppercase tracking-wider">
-                  Direcionamento Pontual · Só {shortSelectedDate}
+                <p className="text-xs text-teal-700 font-semibold tabular-nums">
+                  Direcionamento Pontual · Dia {shortSelectedDate}
                 </p>
-                <h3 className="text-base font-bold text-white mt-0.5">
+                <h3 className="text-base font-semibold text-slate-900 mt-0.5">
                   Direcionar Colaborador para Outro Setor
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setRedirectModal(null)}
-                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="p-2 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-slate-900 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveRedirectForDay} className="p-6 space-y-4 overflow-y-auto">
+            <form onSubmit={handleSaveRedirectForDay} className="p-5 space-y-4 overflow-y-auto">
               {(() => {
                 const selectedEmp = state.employees.find(
                   (e) => e.id === redirectModal.employeeId
@@ -965,20 +906,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                 return (
                   <>
-                    <div className="p-3.5 rounded-2xl bg-teal-50 border border-teal-200 text-xs text-teal-950 leading-relaxed">
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed tabular-nums">
                       Esta mudança vale <strong>somente para {shortSelectedDate}</strong>. Todos os outros dias da escala de{' '}
                       <strong>{selectedEmp.name}</strong> permanecem normalmente em{' '}
                       <strong>{getUnitName(selectedEmp.unitId)}</strong>.
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
                         Colaborador
                       </label>
                       <select
                         value={redirectModal.employeeId}
                         onChange={(e) => handleSelectRedirectEmployee(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
+                        className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
                       >
                         {state.employees
                           .filter((e) => e.active)
@@ -995,10 +936,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-2">
+                      <label className="block text-xs font-medium text-slate-700 mb-2 tabular-nums">
                         Setor de Destino em {shortSelectedDate}
                       </label>
-                      <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                      <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
                         {state.units.map((u) => {
                           const isSelected = redirectModal.targetUnitId === u.id;
                           const isOriginal = selectedEmp.unitId === u.id;
@@ -1023,33 +964,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                   prev ? { ...prev, targetUnitId: u.id } : null
                                 )
                               }
-                              className={`w-full p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                              className={`w-full p-2.5 rounded-lg border text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
                                 isSelected
-                                  ? 'border-teal-600 bg-teal-50/70 ring-2 ring-teal-600/20'
+                                  ? 'border-teal-700 bg-teal-50/40 ring-2 ring-teal-600/20'
                                   : 'border-slate-200 hover:bg-slate-50'
                               }`}
                             >
                               <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-900 truncate">
+                                <p className="text-xs font-semibold text-slate-900 truncate">
                                   {u.name}{' '}
                                   {isOriginal && (
-                                    <span className="text-[10px] font-semibold text-slate-500">
+                                    <span className="text-[11px] font-normal text-slate-500">
                                       (Setor original)
                                     </span>
                                   )}
                                 </p>
-                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                                   {scheduledInUnit}/{minTotal} escalados hoje
                                 </p>
                               </div>
                               <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
+                                className={`rounded-md px-2 py-0.5 text-xs font-semibold shrink-0 ${
                                   hasDeficit
-                                    ? 'bg-red-100 text-red-700'
-                                    : 'bg-emerald-100 text-emerald-700'
+                                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                    : 'bg-slate-100 text-slate-600 border border-slate-200'
                                 }`}
                               >
-                                {hasDeficit ? 'Precisa de reforço' : 'Completo'}
+                                {hasDeficit ? 'Déficit' : 'Completo'}
                               </span>
                             </button>
                           );
@@ -1057,9 +998,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
                           Turno neste dia
                         </label>
                         <select
@@ -1071,7 +1012,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                 : null
                             )
                           }
-                          className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                          className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
                         >
                           <option value="D">Plantão Diurno (D)</option>
                           <option value="N">Plantão Noturno (N)</option>
@@ -1086,7 +1027,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
                           Observação (opcional)
                         </label>
                         <input
@@ -1098,7 +1039,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             )
                           }
                           placeholder="Ex: Cobertura de déficit"
-                          className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                          className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
                         />
                       </div>
                     </div>
@@ -1108,7 +1049,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <button
                           type="button"
                           onClick={handleRestoreOriginalUnitForDay}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                           <span>Restaurar setor original</span>
@@ -1117,7 +1058,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <button
                           type="button"
                           onClick={() => setRedirectModal(null)}
-                          className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                          className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer"
                         >
                           Cancelar
                         </button>
@@ -1125,9 +1066,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                       <button
                         type="submit"
-                        className="px-5 py-2.5 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+                        className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer tabular-nums"
                       >
-                        Salvar apenas para {shortSelectedDate}
+                        Salvar para {shortSelectedDate}
                       </button>
                     </div>
                   </>

@@ -12,6 +12,7 @@ import {
   computeHoursDiffBetweenTimes,
   formatDateWithWeekdayPtBr,
   formatDecimalHoursPtBr,
+  formatHourBankBalance,
   formatIsoDate,
   parseEmployeeWorkHours,
 } from '../services/storageService';
@@ -505,7 +506,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
               <select
                 value={selectedEmployee?.id || ''}
                 onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base font-semibold text-slate-900"
+                className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
               >
                 {activeEmployees.map((emp) => (
                   <option key={emp.id} value={emp.id}>
@@ -516,8 +517,8 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
               </select>
 
               {selectedEmployee && (
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200">
-                  <UserCheck className="w-4 h-4 text-teal-600 shrink-0" />
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200 tabular-nums">
+                  <UserCheck className="w-4 h-4 text-teal-700 shrink-0" />
                   <span>
                     Escala atual: <strong>{REGIME_LABELS[selectedEmployee.regime]}</strong>
                   </span>
@@ -529,11 +530,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
                   <span aria-hidden="true">·</span>
                   <span>
                     Saldo BH:{' '}
-                    <strong>
-                      {selectedEmployee.hourBankBalance >= 0
-                        ? `+${selectedEmployee.hourBankBalance}h`
-                        : `${selectedEmployee.hourBankBalance}h`}
-                    </strong>
+                    <strong>{formatHourBankBalance(selectedEmployee.hourBankBalance)}</strong>
                   </span>
                 </div>
               )}
@@ -732,9 +729,9 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
                 </div>
 
                 {/* Data e Horários Previsto x Realizado */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3.5 rounded-xl border border-slate-200">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-3.5 rounded-xl border border-slate-200 [&>*]:min-w-0">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Data do Plantão
                     </label>
                     <input
@@ -742,12 +739,12 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
                       required
                       value={startDateIso}
                       onChange={(e) => setStartDateIso(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-base font-semibold text-slate-900"
+                      className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
                       {timeSubType === 'FICOU_MAIS_TARDE' ||
                       timeSubType === 'SAIU_MAIS_CEDO_DECLARACAO'
                         ? 'Horário Previsto de Saída'
@@ -779,12 +776,12 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
                           if (diff > 0) setHoursAmount(diff);
                         }
                       }}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-base font-bold text-slate-900 tabular-nums"
+                      className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-teal-800 mb-1">
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-teal-700 mb-1">
                       {timeSubType === 'FICOU_MAIS_TARDE'
                         ? 'Horário que Saiu (Mais Tarde)'
                         : timeSubType === 'SAIU_MAIS_CEDO_DECLARACAO'
@@ -815,7 +812,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
                           if (diff > 0) setHoursAmount(diff);
                         }
                       }}
-                      className="w-full px-3 py-2 rounded-xl border-2 border-teal-600 bg-white text-base font-bold text-slate-900 tabular-nums"
+                      className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-teal-600 rounded-lg px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                     />
                   </div>
                 </div>
@@ -1180,14 +1177,14 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer"
               >
                 Cancelar
               </button>
 
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs"
               >
                 <Calendar className="w-4 h-4" />
                 <span>Confirmar e Atualizar Escala Inteira</span>

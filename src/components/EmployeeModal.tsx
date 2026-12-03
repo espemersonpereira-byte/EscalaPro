@@ -17,6 +17,7 @@ import {
   expandIsoDateRange,
   formatDateWithWeekdayPtBr,
   formatDecimalHoursPtBr,
+  formatHourBankBalance,
   formatIsoDate,
   getEmployeeShiftDurationHours,
   getYearMonthKey,
@@ -155,9 +156,16 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   );
   const [feriasReason, setFeriasReason] = useState('Férias regulamentares anuais');
 
-  // Estado para visualização de anexo salvo
+  // Estado para visualização de anexo salvo e grupos expandidos do histórico
   const [previewRecord, setPreviewRecord] = useState<AbsenceRecord | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [expandedHistoryGroupIds, setExpandedHistoryGroupIds] = useState<string[]>([]);
+
+  const toggleHistoryGroupExpand = (groupId: string) => {
+    setExpandedHistoryGroupIds((prev) =>
+      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId]
+    );
+  };
 
   // Verifica se o colaborador possui Falta (FA) na escala ou no histórico nas datas selecionadas
   const getCoveredFaltaDates = (startIso: string, countDays: number): string[] => {
@@ -558,9 +566,13 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveSubModal('FOLGA')}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    activeSubModal === 'FOLGA'
+                      ? 'bg-teal-50 border-teal-700 text-teal-800'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  <Calendar className="w-4 h-4 shrink-0" />
+                  <Calendar className="w-4 h-4 shrink-0 text-slate-500" />
                   <span>Marcar Folga</span>
                 </button>
 
@@ -571,36 +583,52 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                     setBhHoursPerDay(fullShiftHours);
                     setActiveSubModal('BH');
                   }}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    activeSubModal === 'BH'
+                      ? 'bg-teal-50 border-teal-700 text-teal-800'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  <Clock className="w-4 h-4 shrink-0" />
+                  <Clock className="w-4 h-4 shrink-0 text-teal-700" />
                   <span>Marcar BH</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveSubModal('FALTA')}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    activeSubModal === 'FALTA'
+                      ? 'bg-rose-50 border-rose-600 text-rose-700'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  <UserX className="w-4 h-4 shrink-0" />
+                  <UserX className="w-4 h-4 shrink-0 text-rose-600" />
                   <span>Registrar Falta</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveSubModal('ATESTADO')}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    activeSubModal === 'ATESTADO'
+                      ? 'bg-sky-50 border-sky-600 text-sky-700'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  <FileWarning className="w-4 h-4 shrink-0" />
+                  <FileWarning className="w-4 h-4 shrink-0 text-sky-600" />
                   <span>Anexar Atestado</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveSubModal('FERIAS')}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                    activeSubModal === 'FERIAS'
+                      ? 'bg-sky-50 border-sky-600 text-sky-700'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  <Plane className="w-4 h-4 shrink-0" />
+                  <Plane className="w-4 h-4 shrink-0 text-sky-600" />
                   <span>Programar Férias</span>
                 </button>
               </div>
@@ -824,19 +852,15 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                           </span>
                           <div className="flex items-center gap-1.5 text-xs font-bold tabular-nums">
                             <span className="text-slate-600">
-                              {hourBankBalance >= 0
-                                ? `+${formatDecimalHoursPtBr(hourBankBalance)}`
-                                : formatDecimalHoursPtBr(hourBankBalance)}
+                              {formatHourBankBalance(hourBankBalance)}
                             </span>
                             <span className="text-slate-400">→</span>
                             <span
                               className={
-                                projectedBal >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                                projectedBal >= 0 ? 'text-teal-700' : 'text-rose-700'
                               }
                             >
-                              {projectedBal >= 0
-                                ? `+${formatDecimalHoursPtBr(projectedBal)}`
-                                : formatDecimalHoursPtBr(projectedBal)}
+                              {formatHourBankBalance(projectedBal)}
                             </span>
                           </div>
                         </div>
@@ -1323,13 +1347,13 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                   <span
                     className={`text-base font-bold tabular-nums ${
                       hourBankBalance > 0
-                        ? 'text-emerald-700'
+                        ? 'text-teal-700'
                         : hourBankBalance < 0
-                        ? 'text-red-600'
+                        ? 'text-rose-700'
                         : 'text-slate-800'
                     }`}
                   >
-                    {hourBankBalance > 0 ? `+${hourBankBalance}h` : `${hourBankBalance}h`}
+                    {formatHourBankBalance(hourBankBalance)}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -1567,9 +1591,9 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
             </div>
 
             {/* Dados Complementares Cadastrais & Profissionais */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1 [&>*]:min-w-0">
+              <div className="min-w-0">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Telefone / WhatsApp (opcional)
                 </label>
                 <input
@@ -1577,12 +1601,12 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="Ex: (11) 99999-0000"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                  className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+              <div className="min-w-0">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   E-mail Institucional / Pessoal (opcional)
                 </label>
                 <input
@@ -1590,25 +1614,25 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="colaborador@hospital.com"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                  className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+              <div className="min-w-0">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Data de Admissão (opcional)
                 </label>
                 <input
                   type="date"
                   value={admissionDate}
                   onChange={(e) => setAdmissionDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                  className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 tabular-nums"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Observações do Setor / Restrições ou Preferências de Plantão (opcional)
               </label>
               <input
@@ -1616,7 +1640,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                 value={sectorNotes}
                 onChange={(e) => setSectorNotes(e.target.value)}
                 placeholder="Ex: Apoio na Farmácia Satélite UTI, preferência por plantões pares, treinamento concluído..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
+                className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
               />
             </div>
 
@@ -1628,7 +1652,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                     onDeleteEmployee(employee.id);
                     onClose();
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                   <span>Desativar Colaborador</span>
@@ -1641,13 +1665,13 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50 cursor-pointer"
                 >
                   Fechar
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{isNew ? 'Cadastrar na Equipe' : 'Salvar Alterações'}</span>
@@ -1733,158 +1757,318 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
             );
           })()}
 
-          {/* Histórico Cronológico Completo do Colaborador */}
+          {/* Histórico Cronológico Consolidado do Colaborador (Com Agrupamento de Ausências Consecutivas) */}
           {!isNew && (
             <div className="pt-4 border-t border-slate-200 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-teal-600" />
-                <span>
-                  Histórico Auditável de Folgas, Faltas, Atestados, Férias, Trocas e Horas Extras (
-                  {employee.history.length})
-                </span>
-              </h3>
+              {(() => {
+                // Agrupa registros consecutivos do mesmo tipo (FERIAS, ATESTADO, FOLGA, FALTA, BANCO_HORAS)
+                const groupableTypes = new Set([
+                  'FERIAS',
+                  'ATESTADO',
+                  'FOLGA',
+                  'FALTA',
+                  'BANCO_HORAS',
+                ]);
 
-              {employee.history.length === 0 ? (
-                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
-                  Nenhuma ocorrência de folga, falta, atestado ou permuta registrada para este
-                  profissional.
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {employee.history.map((rec) => {
-                    const badgeStyle =
-                      rec.type === 'FOLGA' || rec.type === 'BANCO_HORAS'
-                        ? 'bg-emerald-600 text-white'
-                        : rec.type === 'FALTA'
-                        ? 'bg-red-600 text-white'
-                        : rec.type === 'ATESTADO'
-                        ? 'bg-amber-500 text-white'
-                        : rec.type === 'FERIAS'
-                        ? 'bg-cyan-600 text-white'
-                        : rec.type === 'TROCA'
-                        ? 'bg-violet-600 text-white'
-                        : 'bg-teal-600 text-white';
+                const getEndIso = (rec: AbsenceRecord) => {
+                  if (rec.endDate && rec.endDate >= rec.startDate) return rec.endDate;
+                  const days = Math.max(1, Number(rec.daysCount) || 1);
+                  const expanded = expandIsoDateRange(rec.startDate, days);
+                  return expanded[expanded.length - 1] || rec.startDate;
+                };
 
-                    const badgeLabel =
-                      rec.type === 'BANCO_HORAS' ? 'BANCO DE HORAS (BH)' : rec.type;
+                const nextDayIso = (iso: string) => {
+                  const expanded = expandIsoDateRange(iso, 2);
+                  return expanded[1] || iso;
+                };
 
-                    return (
-                      <div
-                        key={rec.id}
-                        className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${badgeStyle}`}
-                            >
-                              {badgeLabel}
-                            </span>
-                            <span className="text-xs font-bold text-slate-900 tabular-nums">
-                              Início: {formatDateWithWeekdayPtBr(rec.startDate)} ({rec.daysCount}{' '}
-                              {rec.daysCount === 1 ? 'dia' : 'dias'})
-                            </span>
-                            {rec.cid && (
-                              <span className="text-xs font-mono-num text-amber-800">
-                                · CID: {rec.cid}
-                              </span>
-                            )}
-                          </div>
-                          {(rec.type === 'ATESTADO' || rec.type === 'FERIAS') && employee && (() => {
-                            const recCalc = calculateLeaveAndNextShift(
-                              employee,
-                              state.schedules,
-                              rec.startDate,
-                              rec.daysCount
-                            );
-                            return (
-                              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-teal-800 bg-teal-50/70 px-2.5 py-1 rounded-lg border border-teal-200">
-                                <span>Acaba em: <strong>{recCalc.endDateFormatted}</strong></span>
-                                <span aria-hidden="true">·</span>
-                                <span>Próximo Plantão: <strong>{recCalc.nextShiftDateFormatted}</strong></span>
-                              </div>
-                            );
-                          })()}
-                          <p className="text-xs text-slate-700">{rec.reason}</p>
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                            <span>
-                              Responsável pelo lançamento:{' '}
-                              <strong className="text-slate-700">
-                                {rec.registeredBy || state.manager.name || 'Gestor Responsável'}
-                              </strong>
-                            </span>
-                            {rec.createdAt && (
-                              <>
-                                <span>·</span>
-                                <span className="tabular-nums">
-                                  {new Date(rec.createdAt).toLocaleString('pt-BR')}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
+                const diffDaysInclusive = (startIso: string, endIso: string) => {
+                  const s = new Date(startIso + 'T00:00:00');
+                  const e = new Date(endIso + 'T00:00:00');
+                  return Math.max(1, Math.round((e.getTime() - s.getTime()) / 86400000) + 1);
+                };
 
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {rec.type === 'FALTA' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAtestadoStartDate(rec.startDate);
-                                  setAtestadoDays(rec.daysCount || 1);
-                                  setActiveSubModal('ATESTADO');
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer shadow-xs"
-                              >
-                                <FileWarning className="w-3.5 h-3.5" />
-                                <span>Entregou Atestado (Retirar Falta)</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBhDate(rec.startDate);
-                                  setBhDays(rec.daysCount || 1);
-                                  setBhPeriodMode('DIA_TODO');
-                                  setBhHoursPerDay(fullShiftHours);
-                                  setActiveSubModal('BH');
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer shadow-xs"
-                              >
-                                <Clock className="w-3.5 h-3.5" />
-                                <span>Converter em BH</span>
-                              </button>
-                            </>
-                          )}
+                const formatShortPtBr = (iso: string) => {
+                  const [y, m, d] = iso.split('-');
+                  return `${d}/${m}/${y}`;
+                };
 
-                          {rec.attachmentBase64 && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPreviewRecord(rec);
-                                  setActiveSubModal('PREVIEW_ANEXO');
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-teal-600" />
-                                <span>Ver Atestado</span>
-                              </button>
+                // Ordena por startDate crescente para detectar dias consecutivos e depois exibe do mais recente ao mais antigo
+                const chronological = [...(employee.history || [])].sort((a, b) =>
+                  a.startDate.localeCompare(b.startDate)
+                );
 
-                              <a
-                                href={rec.attachmentBase64}
-                                download={rec.attachmentName || `atestado_${rec.startDate}.png`}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                              </a>
-                            </>
-                          )}
-                        </div>
+                interface ConsolidatedHistoryGroup {
+                  groupId: string;
+                  type: AbsenceRecord['type'];
+                  startDate: string;
+                  endDate: string;
+                  daysCount: number;
+                  records: AbsenceRecord[];
+                }
+
+                const groups: ConsolidatedHistoryGroup[] = [];
+
+                chronological.forEach((rec) => {
+                  const recEnd = getEndIso(rec);
+                  const lastGroup = groups[groups.length - 1];
+
+                  if (
+                    lastGroup &&
+                    groupableTypes.has(rec.type) &&
+                    lastGroup.type === rec.type &&
+                    rec.startDate <= nextDayIso(lastGroup.endDate)
+                  ) {
+                    const mergedEnd = recEnd > lastGroup.endDate ? recEnd : lastGroup.endDate;
+                    lastGroup.endDate = mergedEnd;
+                    lastGroup.daysCount = diffDaysInclusive(lastGroup.startDate, mergedEnd);
+                    lastGroup.records.push(rec);
+                  } else {
+                    groups.push({
+                      groupId: rec.id,
+                      type: rec.type,
+                      startDate: rec.startDate,
+                      endDate: recEnd,
+                      daysCount: diffDaysInclusive(rec.startDate, recEnd),
+                      records: [rec],
+                    });
+                  }
+                });
+
+                const displayGroups = groups.reverse();
+
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-teal-700" />
+                        <span>
+                          Histórico de Ausências, Férias, Atestados e Banco de Horas (
+                          {displayGroups.length}{' '}
+                          {displayGroups.length === 1 ? 'período' : 'períodos'})
+                        </span>
+                      </h3>
+                      {employee.history.length > displayGroups.length && (
+                        <span className="text-xs text-slate-500 tabular-nums">
+                          {employee.history.length} registros agrupados por intervalo contínuo
+                        </span>
+                      )}
+                    </div>
+
+                    {displayGroups.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
+                        Nenhuma ocorrência de folga, falta, atestado ou permuta registrada para este
+                        profissional.
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                    ) : (
+                      <div className="space-y-2">
+                        {displayGroups.map((group) => {
+                          const primaryRec = group.records[0];
+                          const isGroupedMultiple = group.records.length > 1;
+                          const isExpanded = expandedHistoryGroupIds.includes(group.groupId);
+
+                          const badgeStyle =
+                            group.type === 'BANCO_HORAS'
+                              ? 'bg-teal-50 text-teal-700 border border-teal-200'
+                              : group.type === 'FOLGA'
+                              ? 'bg-slate-100 text-slate-600 border border-slate-200'
+                              : group.type === 'FALTA'
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : group.type === 'ATESTADO' || group.type === 'FERIAS'
+                              ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                              : 'bg-indigo-50 text-indigo-700 border border-indigo-200';
+
+                          const typeHumanLabel =
+                            group.type === 'FERIAS'
+                              ? 'Férias'
+                              : group.type === 'ATESTADO'
+                              ? 'Atestado Médico'
+                              : group.type === 'FOLGA'
+                              ? 'Folga'
+                              : group.type === 'FALTA'
+                              ? 'Falta'
+                              : group.type === 'BANCO_HORAS'
+                              ? 'Banco de Horas (BH)'
+                              : group.type === 'TROCA'
+                              ? 'Permuta / Troca'
+                              : group.type;
+
+                          const recordWithAttachment =
+                            group.records.find((r) => Boolean(r.attachmentBase64)) || primaryRec;
+                          const groupCid = group.records.find((r) => Boolean(r.cid))?.cid;
+
+                          return (
+                            <div
+                              key={group.groupId}
+                              className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2.5"
+                            >
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      className={`rounded-md px-2 py-0.5 text-xs font-semibold ${badgeStyle}`}
+                                    >
+                                      {typeHumanLabel}
+                                    </span>
+                                    <span className="text-xs font-semibold text-slate-900 tabular-nums">
+                                      {group.daysCount > 1
+                                        ? `${formatShortPtBr(group.startDate)} a ${formatShortPtBr(
+                                            group.endDate
+                                          )} (${group.daysCount} dias)`
+                                        : `${formatDateWithWeekdayPtBr(group.startDate)} (1 dia)`}
+                                    </span>
+                                    {groupCid && (
+                                      <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                                        · CID: {groupCid}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {(group.type === 'ATESTADO' || group.type === 'FERIAS') &&
+                                    employee &&
+                                    (() => {
+                                      const recCalc = calculateLeaveAndNextShift(
+                                        employee,
+                                        state.schedules,
+                                        group.startDate,
+                                        group.daysCount
+                                      );
+                                      return (
+                                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 tabular-nums">
+                                          <span>
+                                            Término: <strong className="text-slate-900">{recCalc.endDateFormatted}</strong>
+                                          </span>
+                                          <span aria-hidden="true">·</span>
+                                          <span>
+                                            Próximo Plantão:{' '}
+                                            <strong className="text-teal-700">
+                                              {recCalc.nextShiftDateFormatted}
+                                            </strong>
+                                          </span>
+                                        </div>
+                                      );
+                                    })()}
+
+                                  <p className="text-xs text-slate-600">{primaryRec.reason}</p>
+                                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                                    <span>
+                                      Responsável:{' '}
+                                      <strong className="text-slate-700">
+                                        {primaryRec.registeredBy ||
+                                          state.manager.name ||
+                                          'Gestor Responsável'}
+                                      </strong>
+                                    </span>
+                                    {primaryRec.createdAt && (
+                                      <>
+                                        <span>·</span>
+                                        <span className="tabular-nums">
+                                          {new Date(primaryRec.createdAt).toLocaleString('pt-BR')}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  {isGroupedMultiple && (
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleHistoryGroupExpand(group.groupId)}
+                                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium cursor-pointer tabular-nums"
+                                    >
+                                      {isExpanded
+                                        ? 'Ocultar dias'
+                                        : `Detalhar (${group.records.length} dias)`}
+                                    </button>
+                                  )}
+
+                                  {group.type === 'FALTA' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setAtestadoStartDate(group.startDate);
+                                          setAtestadoDays(group.daysCount || 1);
+                                          setActiveSubModal('ATESTADO');
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium cursor-pointer"
+                                      >
+                                        <FileWarning className="w-3.5 h-3.5 text-sky-600" />
+                                        <span>Entregou Atestado</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setBhDate(group.startDate);
+                                          setBhDays(group.daysCount || 1);
+                                          setBhPeriodMode('DIA_TODO');
+                                          setBhHoursPerDay(fullShiftHours);
+                                          setActiveSubModal('BH');
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium cursor-pointer"
+                                      >
+                                        <Clock className="w-3.5 h-3.5 text-teal-700" />
+                                        <span>Converter em BH</span>
+                                      </button>
+                                    </>
+                                  )}
+
+                                  {recordWithAttachment.attachmentBase64 && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setPreviewRecord(recordWithAttachment);
+                                          setActiveSubModal('PREVIEW_ANEXO');
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
+                                      >
+                                        <Eye className="w-3.5 h-3.5 text-teal-700" />
+                                        <span>Ver Atestado</span>
+                                      </button>
+
+                                      <a
+                                        href={recordWithAttachment.attachmentBase64}
+                                        download={
+                                          recordWithAttachment.attachmentName ||
+                                          `atestado_${recordWithAttachment.startDate}.png`
+                                        }
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50"
+                                      >
+                                        <Download className="w-3.5 h-3.5" />
+                                      </a>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              {isGroupedMultiple && isExpanded && (
+                                <div className="pt-2 border-t border-slate-100 divide-y divide-slate-100">
+                                  {group.records.map((subRec) => (
+                                    <div
+                                      key={subRec.id}
+                                      className="py-1.5 flex items-center justify-between text-xs text-slate-600 tabular-nums"
+                                    >
+                                      <span>
+                                        {formatDateWithWeekdayPtBr(subRec.startDate)} ·{' '}
+                                        {subRec.reason}
+                                      </span>
+                                      <span className="text-slate-400">
+                                        {subRec.daysCount || 1}d
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           )}
 
