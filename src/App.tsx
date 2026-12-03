@@ -71,38 +71,24 @@ import {
   FileWarning,
   LayoutDashboard,
   LogOut,
-  Menu,
   RefreshCw,
   Settings,
-  ShieldCheck,
-  UserCheck,
   UserPlus,
   Users,
   WifiOff,
-  X,
 } from 'lucide-react';
 
-const NAV_ITEMS: {
-  id: PageId;
-  label: string;
-  shortLabel: string;
-  group: 'OPERACAO' | 'GESTAO' | 'ADMIN';
-  icon: React.FC<{ className?: string }>;
-  allowCollaborator?: boolean;
-}[] = [
-  { id: 'inicio', label: 'Início', shortLabel: 'Início', group: 'OPERACAO', icon: LayoutDashboard, allowCollaborator: true },
-  { id: 'escala', label: 'Escalas', shortLabel: 'Escalas', group: 'OPERACAO', icon: CalendarDays, allowCollaborator: true },
-  { id: 'colaboradores', label: 'Funcionários', shortLabel: 'Equipe', group: 'OPERACAO', icon: Users, allowCollaborator: true },
-  { id: 'setores', label: 'Setores', shortLabel: 'Setores', group: 'OPERACAO', icon: Building2, allowCollaborator: false },
-  { id: 'banco_horas', label: 'Ocorrências', shortLabel: 'Ocorrências', group: 'GESTAO', icon: Clock, allowCollaborator: true },
-  { id: 'importar', label: 'Relatórios', shortLabel: 'Relatórios', group: 'GESTAO', icon: FileUp, allowCollaborator: false },
-  { id: 'administracao', label: 'Administração', shortLabel: 'Admin', group: 'ADMIN', icon: ShieldCheck, allowCollaborator: false },
-  { id: 'configuracoes', label: 'Perfil', shortLabel: 'Perfil', group: 'ADMIN', icon: UserCheck, allowCollaborator: true },
+const NAV_ITEMS: { id: PageId; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }[] = [
+  { id: 'inicio', label: 'Início · Plantão Hoje', shortLabel: 'Início', icon: LayoutDashboard },
+  { id: 'escala', label: 'Escala Mensal', shortLabel: 'Escala', icon: CalendarDays },
+  { id: 'colaboradores', label: 'Colaboradores', shortLabel: 'Equipe', icon: Users },
+  { id: 'banco_horas', label: 'Banco de Horas', shortLabel: 'Banco', icon: Clock },
+  { id: 'importar', label: 'Importar / Exportar', shortLabel: 'Arquivos', icon: FileUp },
+  { id: 'configuracoes', label: 'Configurações', shortLabel: 'Ajustes', icon: Settings },
 ];
 
 export default function App() {
   const [showSplash, setShowSplash] = useState<boolean>(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(() =>
     storageService.getActiveSessionAccount()
   );
@@ -1739,17 +1725,14 @@ export default function App() {
   if (isCloudHydrating && !state.manager.onboardingCompleted) {
     return (
       <div className="min-h-screen bg-[#f8fafc] text-slate-900 flex flex-col items-center justify-center p-6 text-center">
-        <div className="bg-white border border-slate-200/90 shadow-sm rounded-3xl p-7 max-w-sm w-full flex flex-col items-center">
+        <div className="bg-white border border-slate-200 shadow-sm rounded-3xl p-7 max-w-sm w-full flex flex-col items-center">
           <Logo size={52} />
-          <p className="mt-4 text-sm font-extrabold text-slate-900 tracking-tight">
-            Carregando seu ambiente hospitalar...
+          <p className="mt-4 text-sm font-bold text-slate-900 tracking-tight">
+            Sincronizando sua conta...
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Sincronizando setores, funcionários e escalas da sua conta
+            Carregando suas unidades, colaboradores e escalas
           </p>
-          <div className="mt-4 w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-            <div className="h-full w-2/3 bg-blue-600 rounded-full animate-pulse" />
-          </div>
         </div>
       </div>
     );
@@ -1778,163 +1761,94 @@ export default function App() {
       ? state.employees.find((e) => e.id === modalEmployeeTarget) || null
       : null;
 
-  const visibleNavItems = NAV_ITEMS.filter((item) =>
-    accessContext.isReadOnlyCollaborator ? item.allowCollaborator : true
-  );
-
-  const primaryMobileTabIds: PageId[] = ['inicio', 'escala', 'colaboradores', 'banco_horas'];
-  const primaryMobileTabs = NAV_ITEMS.filter((item) => primaryMobileTabIds.includes(item.id));
-  const isSecondaryMobilePageActive = !primaryMobileTabIds.includes(navContext.activePage);
-
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f8fafc] text-[#0f172a] flex flex-col md:flex-row">
-      {/* MENU LATERAL FIXO À ESQUERDA (DESKTOP >= 768px) — IDENTIDADE SAAS HOSPITALAR CLARA E SOFISTICADA */}
-      <aside className="no-print hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white text-slate-800 border-r border-slate-200/90 z-30 shadow-2xs">
-        <div className="px-5 py-4 flex items-center gap-3 border-b border-slate-100">
-          <Logo size={38} />
+      {/* MENU LATERAL FIXO À ESQUERDA (DESKTOP >= 768px) */}
+      <aside className="no-print hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 bg-[#0f172a] text-white border-r border-slate-800 z-30">
+        <div className="p-4 flex items-center gap-3 border-b border-slate-800">
+          <Logo size={36} />
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-lg font-extrabold tracking-tight text-slate-900 block truncate">
-                Escala<span className="text-blue-600">Pro</span>
-              </span>
-              <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200/70 text-[9px] font-extrabold uppercase tracking-wider">
-                SaaS
-              </span>
-            </div>
-            <span className="text-[11px] font-medium text-slate-500 block truncate">
-              {state.manager.hospitalName || 'Gestão Hospitalar'}
+            <span className="text-lg font-bold tracking-tight text-white block truncate">
+              Escala<span className="text-[#0d9488]">Pro</span>
+            </span>
+            <span className="text-[11px] text-slate-400 block truncate">
+              {state.manager.sectorName || 'Gestão'} Hospitalar
             </span>
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
-          {(
-            [
-              { key: 'OPERACAO', title: 'Operação & Plantão' },
-              { key: 'GESTAO', title: 'Ocorrências & Relatórios' },
-              { key: 'ADMIN', title: 'Administração & Conta' },
-            ] as const
-          ).map((group) => {
-            const items = visibleNavItems.filter((i) => i.group === group.key);
-            if (items.length === 0) return null;
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = navContext.activePage === item.id;
             return (
-              <div key={group.key} className="space-y-1">
-                <p className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                  {group.title}
-                </p>
-                {items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = navContext.activePage === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => updateNav({ activePage: item.id })}
-                      className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                        isActive
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <Icon
-                          className={`w-4 h-4 shrink-0 ${
-                            isActive ? 'text-white' : 'text-slate-400'
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {item.id === 'setores' && (
-                        <span
-                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tabular-nums ${
-                            isActive
-                              ? 'bg-blue-700 text-white'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {state.units.length}
-                        </span>
-                      )}
-                      {item.id === 'colaboradores' && (
-                        <span
-                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold tabular-nums ${
-                            isActive
-                              ? 'bg-blue-700 text-white'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {state.employees.filter((e) => e.active).length}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => updateNav({ activePage: item.id })}
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? 'bg-[#0d9488] text-white shadow-sm'
+                    : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
             );
           })}
         </nav>
 
-        <div className="p-3.5 border-t border-slate-200/80 bg-slate-50/60 space-y-2">
+        <div className="p-3.5 border-t border-slate-800 space-y-2">
           {!accessContext.isReadOnlyCollaborator && (
-            <div className="grid grid-cols-2 gap-1.5">
+            <>
               <button
                 type="button"
                 onClick={() => handleOpenQuickLeaveWizard(null, 'ATESTADO')}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/90 text-[11px] font-bold transition-colors cursor-pointer"
-                title="Registrar Atestado, Folga BH, Falta ou Declaração"
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-bold transition-colors cursor-pointer"
               >
-                <FileWarning className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span className="truncate">+ Ocorrência</span>
+                <FileWarning className="w-4 h-4 shrink-0" />
+                <span className="truncate">+ Atestado / Horas</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setModalEmployeeTarget('NEW')}
-                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200/90 text-[11px] font-bold transition-colors cursor-pointer"
-                title="Cadastrar Novo Funcionário"
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-xs font-bold transition-colors cursor-pointer"
               >
-                <UserPlus className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span className="truncate">+ Funcionário</span>
+                <UserPlus className="w-4 h-4 shrink-0" />
+                <span className="truncate">+ Novo Colaborador</span>
               </button>
-            </div>
+            </>
           )}
 
           {!isInstalled && isInstallable && (
             <button
               type="button"
               onClick={installApp}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-              <span className="truncate">Instalar Aplicativo</span>
+              <Download className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+              <span className="truncate">Instalar App</span>
             </button>
           )}
 
           {/* Conta Conectada & Botão Trocar de Usuário */}
-          <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => updateNav({ activePage: 'configuracoes' })}
-              className="min-w-0 text-left flex items-center gap-2.5 flex-1 hover:opacity-80 cursor-pointer"
-            >
-              <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center font-extrabold text-xs shrink-0">
-                {(state.manager.name || currentUser.name || 'G').slice(0, 2).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-extrabold text-slate-900 truncate">
-                  {state.manager.name || currentUser.name}
-                </p>
-                <p className="text-[10px] text-slate-500 truncate flex items-center gap-1">
-                  <Cloud className="w-3 h-3 shrink-0 text-blue-600" />
-                  <span className="truncate">{currentUser.email}</span>
-                </p>
-              </div>
-            </button>
+          <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white truncate">
+                {state.manager.name || currentUser.name}
+              </p>
+              <p className="text-[10px] text-slate-400 truncate flex items-center gap-1">
+                <Cloud className="w-3 h-3 shrink-0 text-teal-400" />
+                <span className="truncate">{currentUser.email}</span>
+              </p>
+            </div>
             <button
               type="button"
               onClick={handleLogout}
               title="Trocar de Usuário / Sair"
-              className="p-2 rounded-xl bg-white hover:bg-red-50 text-slate-500 hover:text-red-600 border border-slate-200 transition-colors cursor-pointer shrink-0"
+              className="p-2 rounded-lg bg-slate-800 hover:bg-red-950/80 text-slate-300 hover:text-red-300 transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
@@ -1942,54 +1856,37 @@ export default function App() {
         </div>
       </aside>
 
-      {/* ÁREA PRINCIPAL (Desktop com margem esquerda w-64 e min-w-0 para nunca cortar na direita) */}
-      <div className="flex-1 min-w-0 w-full max-w-full md:pl-64 flex flex-col min-h-screen overflow-x-clip">
-        {/* TOP BAR SAAS HOSPITALAR */}
-        <header className="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200/90 pt-safe w-full max-w-full shadow-2xs">
-          {(isCloudHydrating || cloudSyncStatus === 'syncing') && (
-            <div className="h-0.5 w-full bg-blue-100 overflow-hidden">
-              <div className="h-full w-1/2 bg-blue-600 animate-pulse" />
-            </div>
-          )}
-          <div className="px-3.5 sm:px-4 md:px-6 min-h-[60px] md:min-h-[68px] py-2 flex items-center justify-between gap-2 sm:gap-3 w-full max-w-full">
-            {/* Zona 1: Identificação Oficial do Hospital, Setor e Gestor */}
+      {/* ÁREA PRINCIPAL (Desktop com margem esquerda w-60) */}
+      <div className="flex-1 min-w-0 w-full max-w-full md:pl-60 flex flex-col min-h-screen overflow-x-clip">
+        {/* TOP BAR LIMPA E SIMPLES */}
+        <header className="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe w-full max-w-full shadow-xs">
+          <div className="px-3.5 sm:px-4 md:px-6 min-h-[58px] py-2 flex items-center justify-between gap-2 sm:gap-3 w-full max-w-full">
+            {/* Identificação simples do Hospital e Setor */}
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
               <div className="md:hidden shrink-0">
-                <Logo size={32} />
+                <Logo size={30} />
               </div>
-              <div className="hidden md:flex w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/80 items-center justify-center text-blue-600 shrink-0">
-                <Building2 className="w-5 h-5" />
+              <div className="hidden md:flex w-9 h-9 rounded-xl bg-teal-50 border border-teal-200/80 items-center justify-center text-teal-700 shrink-0">
+                <Building2 className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm md:text-base font-extrabold text-slate-900 truncate leading-tight">
+                  <span className="text-sm md:text-base font-bold text-slate-900 truncate leading-tight">
                     {state.manager.hospitalName || 'Hospital / Instituição de Saúde'}
                   </span>
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200/80 text-blue-800 text-[11px] font-bold">
-                    {state.manager.sectorName || 'Gestão Geral'}
-                  </span>
-                  <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
-                    {state.units.length} {state.units.length === 1 ? 'setor' : 'setores'} ·{' '}
-                    {state.employees.filter((e) => e.active).length} funcionários ativos
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-bold">
+                    {state.manager.sectorName || 'Geral'}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-[11px] text-slate-500 truncate leading-tight mt-0.5">
-                  <span className="font-semibold text-slate-700 truncate">
-                    {state.manager.name || currentUser.name}
-                  </span>
-                  <span className="hidden sm:inline">·</span>
-                  <span className="hidden sm:inline truncate">
-                    {state.manager.role || 'Coordenação de Escalas'}
-                  </span>
-                  <span className="hidden md:inline text-emerald-700 font-semibold">
-                    · {cloudSyncStatus === 'syncing' || isCloudHydrating ? 'Sincronizando...' : 'Sincronizado'}
-                  </span>
-                </div>
+                <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
+                  {state.manager.name || currentUser.name}
+                  {state.manager.role ? ` · ${state.manager.role}` : ''}
+                </p>
               </div>
             </div>
 
-            {/* Zona 2: Seletor de Perfil RBAC + Sincronizar + Ação Primária */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Ações rápidas à direita (Sem seletor de Perfil Administrador no topo) */}
+            <div className="flex items-center gap-2 shrink-0">
               {!isOnline && (
                 <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
                   <WifiOff className="w-3.5 h-3.5" />
@@ -1997,34 +1894,15 @@ export default function App() {
                 </span>
               )}
 
-              {/* Seletor rápido de Perfil de Acesso (RBAC) */}
-              <div className="flex items-center gap-1 bg-slate-100 hover:bg-slate-200/70 border border-slate-200 rounded-xl px-2.5 py-1.5 transition-colors">
-                <ShieldCheck className="w-3.5 h-3.5 text-blue-600 shrink-0 hidden sm:block" />
-                <select
-                  aria-label="Perfil de Acesso RBAC"
-                  value={accessContext.role}
-                  onChange={(e) =>
-                    handleUpdateAccessControl({
-                      activeViewRole: e.target.value as AccessRole,
-                    })
-                  }
-                  className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer pr-1"
-                >
-                  <option value="ADMINISTRADOR">Perfil: Administrador</option>
-                  <option value="LIDER">Perfil: Líder de Setor</option>
-                  <option value="COLABORADOR">Perfil: Funcionário</option>
-                </select>
-              </div>
-
               <button
                 type="button"
                 onClick={handleManualCloudSync}
                 disabled={isCheckingVerification}
-                title="Sincronizar dados entre Computador e Celular"
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+                title="Sincronizar dados"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 border border-slate-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60 shrink-0"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 text-blue-600 ${
+                  className={`w-3.5 h-3.5 text-teal-600 ${
                     isCheckingVerification ? 'animate-spin' : ''
                   }`}
                 />
@@ -2040,107 +1918,20 @@ export default function App() {
                     );
                     setModalEmployeeTarget('NEW');
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
+                  className="px-3 py-2 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  + Funcionário
+                  + Colaborador
                 </button>
               )}
             </div>
           </div>
-
-          {/* Barra contextual de escopo RBAC quando em modo LÍDER ou COLABORADOR */}
-          {accessContext.role !== 'ADMINISTRADOR' && (
-            <div className="px-3.5 sm:px-6 py-2 bg-slate-900 text-white text-xs flex flex-wrap items-center justify-between gap-2 border-t border-slate-800">
-              {accessContext.role === 'LIDER' ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-blue-300">
-                    Modo Líder de Setor Ativo:
-                  </span>
-                  <span className="text-slate-300">
-                    Gestão restrita aos setores selecionados:
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {state.units.map((u) => {
-                      const checked = accessContext.allowedUnitIds.includes(u.id);
-                      return (
-                        <button
-                          key={u.id}
-                          type="button"
-                          onClick={() => {
-                            const curr = accessContext.allowedUnitIds;
-                            const next = checked
-                              ? curr.length > 1
-                                ? curr.filter((id) => id !== u.id)
-                                : curr
-                              : [...curr, u.id];
-                            handleUpdateAccessControl({ activeLeaderUnitIds: next });
-                          }}
-                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-                            checked
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-slate-800 text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {checked ? '✓ ' : ''}
-                          {u.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-amber-300">
-                    Modo Funcionário (Consulta Individual):
-                  </span>
-                  <span className="text-slate-300">Visualizando como:</span>
-                  <select
-                    value={accessContext.linkedEmployeeId || ''}
-                    onChange={(e) => {
-                      const empId = e.target.value;
-                      handleUpdateAccessControl({
-                        activeCollaboratorEmployeeId: empId,
-                      });
-                    }}
-                    className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1 text-xs font-bold"
-                  >
-                    {state.employees
-                      .filter((e) => e.active)
-                      .map((emp) => (
-                        <option key={emp.id} value={emp.id}>
-                          {emp.name} ({emp.role})
-                        </option>
-                      ))}
-                  </select>
-                  {accessContext.linkedEmployeeId && (
-                    <button
-                      type="button"
-                      onClick={() => setModalEmployeeTarget(accessContext.linkedEmployeeId!)}
-                      className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold cursor-pointer"
-                    >
-                      Minha Ficha & Escala
-                    </button>
-                  )}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  handleUpdateAccessControl({ activeViewRole: 'ADMINISTRADOR' })
-                }
-                className="text-[11px] font-bold text-slate-300 hover:text-white underline cursor-pointer"
-              >
-                Voltar para Administrador Total
-              </button>
-            </div>
-          )}
         </header>
 
-        {/* CONTEÚDO DA TELA ATIVA (Aproveita até 1600px no Desktop para grade estilo Excel) */}
-        <main className="flex-1 min-w-0 p-3.5 sm:p-4 md:p-6 pb-24 md:pb-10 max-w-[1600px] w-full mx-auto space-y-5 overflow-x-clip">
+        {/* CONTEÚDO DA TELA ATIVA */}
+        <main className="flex-1 min-w-0 p-3.5 sm:p-4 md:p-6 pb-24 md:pb-10 max-w-[1440px] w-full mx-auto space-y-5 overflow-x-clip">
           {syncNoticeMsg && (
-            <div className="no-print p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-blue-950 text-xs font-semibold flex items-center gap-2 shadow-2xs">
-              <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+            <div className="no-print p-3.5 rounded-2xl bg-teal-50 border border-teal-200 text-teal-900 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
               <span>{syncNoticeMsg}</span>
             </div>
           )}
@@ -2223,13 +2014,6 @@ export default function App() {
             <SettingsPage
               state={state}
               currentUser={currentUser}
-              initialSection={
-                navContext.activePage === 'setores'
-                  ? 'SETORES'
-                  : navContext.activePage === 'administracao'
-                  ? 'ADMINISTRACAO'
-                  : 'PERFIL'
-              }
               onNavigate={updateNav}
               onLogout={handleLogout}
               onDeleteAccount={handleDeleteAccount}
@@ -2246,148 +2030,28 @@ export default function App() {
         </main>
       </div>
 
-      {/* GAVETA DE MENU MOBILE (BOTTOM SHEET PARA SETORES, RELATÓRIOS, ADMINISTRAÇÃO E PERFIL) */}
-      {mobileMenuOpen && (
-        <div
-          className="no-print md:hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex flex-col justify-end"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <div
-            className="bg-white rounded-t-3xl border-t border-slate-200 p-4 pb-24 space-y-4 max-h-[82vh] overflow-y-auto shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <Logo size={28} />
-                <div>
-                  <p className="text-sm font-extrabold text-slate-900">
-                    Módulos do Escala<span className="text-blue-600">Pro</span>
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    {state.manager.hospitalName || 'Gestão Hospitalar'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="p-2 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {!accessContext.isReadOnlyCollaborator && (
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    handleOpenQuickLeaveWizard(null, 'ATESTADO');
-                  }}
-                  className="flex items-center justify-center gap-2 p-3 rounded-2xl bg-amber-50 text-amber-900 border border-amber-200 text-xs font-extrabold cursor-pointer"
-                >
-                  <FileWarning className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>+ Atestado / BH</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setModalEmployeeTarget('NEW');
-                  }}
-                  className="flex items-center justify-center gap-2 p-3 rounded-2xl bg-blue-600 text-white text-xs font-extrabold cursor-pointer"
-                >
-                  <UserPlus className="w-4 h-4 shrink-0" />
-                  <span>+ Funcionário</span>
-                </button>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              {visibleNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = navContext.activePage === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      updateNav({ activePage: item.id });
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`flex items-center gap-2.5 p-3 rounded-2xl border text-left text-xs font-bold transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-blue-600 text-white border-blue-700'
-                        : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900 truncate">
-                  {state.manager.name || currentUser.name}
-                </p>
-                <p className="text-[11px] text-slate-500 truncate">{currentUser.email}</p>
-              </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-bold cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sair</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA (5 ABAS ERGONÔMICAS NO MOBILE < 768px) */}
-      <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 pb-safe shadow-sm">
-        <div className="grid grid-cols-5 items-center h-16">
-          {primaryMobileTabs.map((item) => {
+      {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA (6 ABAS DIRETAS NO MOBILE < 768px) */}
+      <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe">
+        <div className="grid grid-cols-6 items-center h-16">
+          {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const isActive = navContext.activePage === item.id && !mobileMenuOpen;
+            const isActive = navContext.activePage === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  updateNav({ activePage: item.id });
-                }}
+                onClick={() => updateNav({ activePage: item.id })}
                 className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
-                  isActive ? 'text-blue-600' : 'text-slate-500 hover:text-slate-900'
+                  isActive ? 'text-[#0d9488]' : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 <Icon className="w-4 h-4" />
-                <span className="text-[10px] font-extrabold tracking-tight mt-1 whitespace-nowrap">
+                <span className="text-[10px] font-bold tracking-tight mt-1 whitespace-nowrap">
                   {item.shortLabel}
                 </span>
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors cursor-pointer ${
-              mobileMenuOpen || isSecondaryMobilePageActive
-                ? 'text-blue-600'
-                : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <Menu className="w-4 h-4" />
-            <span className="text-[10px] font-extrabold tracking-tight mt-1 whitespace-nowrap">
-              Mais
-            </span>
-          </button>
         </div>
       </nav>
 
