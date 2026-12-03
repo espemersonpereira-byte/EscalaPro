@@ -2,8 +2,10 @@ export type PageId =
   | 'inicio'
   | 'escala'
   | 'colaboradores'
+  | 'setores'
   | 'banco_horas'
   | 'importar'
+  | 'administracao'
   | 'configuracoes';
 
 export type ShiftStatus = 'D' | 'N' | 'F' | 'BH' | 'AT' | 'FA' | 'FE' | 'TR';
@@ -375,17 +377,17 @@ export const SHIFT_STATUS_META: Record<
     code: 'D',
     label: 'Plantão Diurno',
     shortLabel: 'Diurno',
-    bgClass: 'bg-teal-600',
+    bgClass: 'bg-blue-600',
     textClass: 'text-white',
-    borderClass: 'border-teal-700',
+    borderClass: 'border-blue-700',
   },
   N: {
     code: 'N',
     label: 'Plantão Noturno',
     shortLabel: 'Noturno',
-    bgClass: 'bg-indigo-700',
+    bgClass: 'bg-slate-800',
     textClass: 'text-white',
-    borderClass: 'border-indigo-800',
+    borderClass: 'border-slate-900',
   },
   F: {
     code: 'F',
