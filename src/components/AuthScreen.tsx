@@ -8,13 +8,19 @@ import {
   UnitShiftMode,
   UserAccount,
 } from '../types';
-import { storageService } from '../services/storageService';
 import {
+  deduplicateEscalaProState,
+  hasCompletedManagerProfile,
+  storageService,
+} from '../services/storageService';
+import {
+  loadUserProfileFromFirestore,
   loadWorkspaceFromFirestore,
   loginViaCloudMirror,
   loginWithFirebaseEmail,
   mergeTwoEscalaProStates,
   registerWithFirebaseEmail,
+  saveUserProfileToFirestore,
   sendFirebasePasswordReset,
   signInWithGooglePopup,
   syncWorkspaceToFirestore,
@@ -35,6 +41,7 @@ import {
 
 interface AuthScreenProps {
   onAuthenticated: (account: UserAccount) => void;
+  onAuthFlowChange?: (inProgress: boolean) => void;
 }
 
 function mapFirebaseAuthErrorPtBr(err: unknown): string {
@@ -69,40 +76,160 @@ function mapFirebaseAuthErrorPtBr(err: unknown): string {
   return raw;
 }
 
-function ensureOnboardingCompletedForExistingAccount(
-  state: EscalaProState,
-  account: UserAccount
-): EscalaProState {
-  const safeUnits: HospitalUnit[] =
-    state.units && state.units.length > 0
-      ? state.units
-      : account.units && account.units.length > 0
-      ? account.units
-      : [
-          {
-            id: 'unit-default-1',
-            name: 'Unidade Principal',
-            shiftMode: '24H',
-            minStaffDay: 2,
-            minStaffNight: 1,
-          },
-        ];
+async function resolveCloudAndLocalProfileOnSignIn(
+  account: UserAccount,
+  cleanEmail: string
+): Promise<{ finalAccount: UserAccount }> {
+  const [cloudProfile, remoteWorkspace] = await Promise.all([
+    loadUserProfileFromFirestore(account.uid),
+    loadWorkspaceFromFirestore(account.uid, cleanEmail),
+  ]);
 
-  return {
-    ...state,
-    manager: {
-      ...state.manager,
-      name: state.manager.name || account.name || account.email.split('@')[0] || 'Gestor(a)',
-      hospitalName: state.manager.hospitalName || account.hospitalName || '',
-      sectorName: state.manager.sectorName || account.sectorName || 'Farmácia',
-      role: state.manager.role || account.role || 'Supervisor(a)',
-      onboardingCompleted: true,
-    },
-    units: safeUnits,
-  };
+  const directLocal = storageService.peekLocalStateForUser(account.uid);
+  const orphanedLocal = storageService.findOrphanedLocalWorkspace(account.uid);
+  const localCandidate = directLocal || orphanedLocal?.state || null;
+
+  const remoteHasProfile = Boolean(
+    cloudProfile?.exists ||
+      (remoteWorkspace &&
+        (hasCompletedManagerProfile(remoteWorkspace.manager, remoteWorkspace.units) ||
+          remoteWorkspace.employees.length > 0))
+  );
+
+  if (remoteHasProfile) {
+    let resolvedState: EscalaProState;
+    if (remoteWorkspace) {
+      const merged = localCandidate
+        ? mergeTwoEscalaProStates(localCandidate, remoteWorkspace)
+        : deduplicateEscalaProState(remoteWorkspace);
+      resolvedState = deduplicateEscalaProState({
+        ...merged,
+        manager: {
+          ...merged.manager,
+          name: merged.manager.name || cloudProfile?.manager.name || account.name || '',
+          hospitalName:
+            merged.manager.hospitalName ||
+            cloudProfile?.manager.hospitalName ||
+            account.hospitalName ||
+            '',
+          role: merged.manager.role || cloudProfile?.manager.role || account.role || '',
+          sectorName:
+            merged.manager.sectorName ||
+            cloudProfile?.manager.sectorName ||
+            account.sectorName ||
+            '',
+          avatarBase64: merged.manager.avatarBase64 || localCandidate?.manager.avatarBase64 || '',
+          onboardingCompleted: true,
+        },
+        units:
+          merged.units.length > 0
+            ? merged.units
+            : cloudProfile?.units || account.units || [],
+      });
+    } else {
+      const baseLocal = localCandidate || storageService.loadStateForUser(account);
+      resolvedState = deduplicateEscalaProState({
+        ...baseLocal,
+        manager: {
+          ...cloudProfile!.manager,
+          avatarBase64: baseLocal.manager.avatarBase64 || '',
+          onboardingCompleted: true,
+        },
+        units: cloudProfile!.units.length > 0 ? cloudProfile!.units : baseLocal.units,
+        lastUpdated: cloudProfile!.updatedAt || new Date().toISOString(),
+      });
+    }
+
+    const finalAccount: UserAccount = {
+      ...account,
+      emailVerified: true,
+      name: resolvedState.manager.name || account.name,
+      hospitalName: resolvedState.manager.hospitalName || account.hospitalName,
+      sectorName: resolvedState.manager.sectorName || account.sectorName,
+      role: resolvedState.manager.role || account.role,
+      units: resolvedState.units,
+    };
+
+    storageService.saveStateForUser(finalAccount.uid, resolvedState);
+    storageService.saveRegisteredAccountMetadata(finalAccount);
+    storageService.setActiveSessionAccount(finalAccount);
+
+    if (!cloudProfile || cloudProfile.source !== 'users') {
+      await saveUserProfileToFirestore(
+        finalAccount.uid,
+        resolvedState.manager,
+        resolvedState.units,
+        cleanEmail
+      ).catch(() => {});
+    }
+
+    return { finalAccount };
+  }
+
+  // Perfil não existe na nuvem: se existir perfil local neste aparelho, migra para a nuvem sem apagar nada
+  const localHasProfile = Boolean(
+    localCandidate &&
+      (hasCompletedManagerProfile(localCandidate.manager, localCandidate.units) ||
+        localCandidate.employees.length > 0)
+  );
+
+  if (localHasProfile && localCandidate) {
+    const migratedState = deduplicateEscalaProState({
+      ...localCandidate,
+      manager: {
+        ...localCandidate.manager,
+        name: localCandidate.manager.name || account.name || '',
+        hospitalName: localCandidate.manager.hospitalName || account.hospitalName || '',
+        role: localCandidate.manager.role || account.role || '',
+        sectorName: localCandidate.manager.sectorName || account.sectorName || '',
+        onboardingCompleted: true,
+      },
+      units: localCandidate.units.length > 0 ? localCandidate.units : account.units || [],
+      lastUpdated:
+        localCandidate.lastUpdated && new Date(localCandidate.lastUpdated).getTime() > 0
+          ? localCandidate.lastUpdated
+          : new Date().toISOString(),
+    });
+
+    const finalAccount: UserAccount = {
+      ...account,
+      emailVerified: true,
+      name: migratedState.manager.name || account.name,
+      hospitalName: migratedState.manager.hospitalName || account.hospitalName,
+      sectorName: migratedState.manager.sectorName || account.sectorName,
+      role: migratedState.manager.role || account.role,
+      units: migratedState.units,
+    };
+
+    storageService.saveStateForUser(finalAccount.uid, migratedState);
+    storageService.saveRegisteredAccountMetadata(finalAccount);
+    storageService.setActiveSessionAccount(finalAccount);
+
+    await Promise.all([
+      saveUserProfileToFirestore(
+        finalAccount.uid,
+        migratedState.manager,
+        migratedState.units,
+        cleanEmail
+      ).catch(() => false),
+      syncWorkspaceToFirestore(finalAccount.uid, migratedState, cleanEmail, finalAccount).catch(
+        () => false
+      ),
+    ]);
+
+    return { finalAccount };
+  }
+
+  // Não existe perfil na nuvem nem localmente: mantém onboarding pendente para a tela de configuração inicial
+  storageService.saveRegisteredAccountMetadata(account);
+  storageService.setActiveSessionAccount(account);
+  return { finalAccount: account };
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
+export const AuthScreen: React.FC<AuthScreenProps> = ({
+  onAuthenticated,
+  onAuthFlowChange,
+}) => {
   const savedAccounts = storageService.listRegisteredAccounts();
 
   const [mode, setMode] = useState<'LOGIN' | 'REGISTER'>('LOGIN');
@@ -176,6 +303,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     setErrorMessage(null);
     setInfoMessage(null);
     setIsLoadingGoogle(true);
+    onAuthFlowChange?.(true);
     try {
       const firebaseUser = await signInWithGooglePopup();
       const cleanEmail = (firebaseUser.email || '').trim().toLowerCase();
@@ -198,25 +326,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         createdAt: existingAcc?.createdAt || new Date().toISOString(),
       };
 
-      const remoteState = await loadWorkspaceFromFirestore(account.uid, cleanEmail);
-      const localState = storageService.loadStateForUser(account);
-      const readyState = ensureOnboardingCompletedForExistingAccount(
-        remoteState ? mergeTwoEscalaProStates(localState, remoteState) : localState,
-        account
-      );
-
-      const finalAccount: UserAccount = {
-        ...account,
-        name: readyState.manager.name || account.name,
-        hospitalName: readyState.manager.hospitalName || account.hospitalName,
-        sectorName: readyState.manager.sectorName || account.sectorName,
-        role: readyState.manager.role || account.role,
-        units: readyState.units,
-      };
-
-      storageService.saveStateForUser(finalAccount.uid, readyState);
-      storageService.saveRegisteredAccountMetadata(finalAccount);
-      storageService.setActiveSessionAccount(finalAccount);
+      const { finalAccount } = await resolveCloudAndLocalProfileOnSignIn(account, cleanEmail);
       onAuthenticated(finalAccount);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -224,6 +334,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         setErrorMessage(mapFirebaseAuthErrorPtBr(err));
       }
     } finally {
+      onAuthFlowChange?.(false);
       setIsLoadingGoogle(false);
     }
   };
@@ -240,6 +351,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
     }
 
     setIsSubmitting(true);
+    onAuthFlowChange?.(true);
     try {
       const fbUser = await loginWithFirebaseEmail(cleanEmail, loginPassword);
       const existingAcc = savedAccounts.find(
@@ -259,27 +371,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         createdAt: existingAcc?.createdAt || new Date().toISOString(),
       };
 
-      const localState = storageService.loadStateForUser(baseAccount);
-      const remoteState = await loadWorkspaceFromFirestore(fbUser.uid, cleanEmail);
-      const readyState = ensureOnboardingCompletedForExistingAccount(
-        remoteState ? mergeTwoEscalaProStates(localState, remoteState) : localState,
-        baseAccount
-      );
-
-      const finalAccount: UserAccount = {
-        ...baseAccount,
-        name: readyState.manager.name || baseAccount.name,
-        hospitalName: readyState.manager.hospitalName || baseAccount.hospitalName,
-        sectorName: readyState.manager.sectorName || baseAccount.sectorName,
-        role: readyState.manager.role || baseAccount.role,
-        units: readyState.units,
-      };
-
-      storageService.saveStateForUser(finalAccount.uid, readyState);
-      storageService.saveRegisteredAccountMetadata(finalAccount);
-      storageService.setActiveSessionAccount(finalAccount);
-      await syncWorkspaceToFirestore(finalAccount.uid, readyState, cleanEmail, finalAccount);
-
+      const { finalAccount } = await resolveCloudAndLocalProfileOnSignIn(baseAccount, cleanEmail);
       onAuthenticated(finalAccount);
     } catch (err) {
       // 1. Verifica se a conta existia localmente neste aparelho antes da nuvem
@@ -301,31 +393,49 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           }
           const legacyState = storageService.loadStateForUser(legacyLocal);
           const remoteMirror = await loadWorkspaceFromFirestore(targetUid, cleanEmail);
-          const mergedState = ensureOnboardingCompletedForExistingAccount(
-            remoteMirror ? mergeTwoEscalaProStates(legacyState, remoteMirror) : legacyState,
-            legacyLocal
+          const mergedState = deduplicateEscalaProState(
+            remoteMirror ? mergeTwoEscalaProStates(legacyState, remoteMirror) : legacyState
           );
+          const hasProfile =
+            hasCompletedManagerProfile(mergedState.manager, mergedState.units) ||
+            mergedState.employees.length > 0;
+          const finalState: EscalaProState = {
+            ...mergedState,
+            manager: {
+              ...mergedState.manager,
+              onboardingCompleted: hasProfile,
+            },
+          };
 
           const migratedAcc: UserAccount = {
             uid: targetUid,
-            name: mergedState.manager.name || legacyLocal.name,
+            name: finalState.manager.name || legacyLocal.name,
             email: cleanEmail,
             authMode: 'firebase-email',
             emailVerified: true,
-            hospitalName: mergedState.manager.hospitalName || legacyLocal.hospitalName,
-            sectorName: mergedState.manager.sectorName || legacyLocal.sectorName,
-            role: mergedState.manager.role || legacyLocal.role,
-            units: mergedState.units,
+            hospitalName: finalState.manager.hospitalName || legacyLocal.hospitalName,
+            sectorName: finalState.manager.sectorName || legacyLocal.sectorName,
+            role: finalState.manager.role || legacyLocal.role,
+            units: finalState.units,
             createdAt: legacyLocal.createdAt,
           };
 
-          storageService.saveStateForUser(targetUid, mergedState);
-          if (targetUid !== legacyLocal.uid) {
-            storageService.removeLocalAccountRecord(legacyLocal.uid);
-          }
+          storageService.saveStateForUser(targetUid, finalState);
           storageService.saveRegisteredAccountMetadata(migratedAcc);
           storageService.setActiveSessionAccount(migratedAcc);
-          await syncWorkspaceToFirestore(targetUid, mergedState, cleanEmail, migratedAcc);
+          if (hasProfile) {
+            await Promise.all([
+              saveUserProfileToFirestore(
+                targetUid,
+                finalState.manager,
+                finalState.units,
+                cleanEmail
+              ).catch(() => false),
+              syncWorkspaceToFirestore(targetUid, finalState, cleanEmail, migratedAcc).catch(
+                () => false
+              ),
+            ]);
+          }
           onAuthenticated(migratedAcc);
           return;
         } catch (migErr) {
@@ -333,7 +443,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         }
       }
 
-      // 2. Autenticação unificada via Espelho em Nuvem por E-mail (permite entrar de qualquer PC novo mesmo que a conta tenha sido criada no celular!)
+      // 2. Autenticação unificada via Espelho em Nuvem por E-mail
       const cloudMirrorLogin = await loginViaCloudMirror({
         email: cleanEmail,
       });
@@ -352,14 +462,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
           }
         }
 
-        const localForTarget = storageService.loadStateForUser({
-          ...cloudMirrorLogin.account,
-          uid: targetUid,
-        });
-        const readyState = ensureOnboardingCompletedForExistingAccount(
-          mergeTwoEscalaProStates(localForTarget, cloudMirrorLogin.state),
-          cloudMirrorLogin.account
-        );
+        const localForTarget = storageService.peekLocalStateForUser(targetUid);
+        const mergedState = localForTarget
+          ? mergeTwoEscalaProStates(localForTarget, cloudMirrorLogin.state)
+          : deduplicateEscalaProState(cloudMirrorLogin.state);
+        const hasProfile =
+          hasCompletedManagerProfile(mergedState.manager, mergedState.units) ||
+          mergedState.employees.length > 0;
+        const readyState: EscalaProState = {
+          ...mergedState,
+          manager: {
+            ...mergedState.manager,
+            onboardingCompleted: hasProfile,
+          },
+        };
 
         const cloudAccount: UserAccount = {
           ...cloudMirrorLogin.account,
@@ -377,13 +493,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         storageService.saveStateForUser(targetUid, readyState);
         storageService.saveRegisteredAccountMetadata(cloudAccount);
         storageService.setActiveSessionAccount(cloudAccount);
-        await syncWorkspaceToFirestore(targetUid, readyState, cleanEmail, cloudAccount);
+        if (hasProfile) {
+          await Promise.all([
+            saveUserProfileToFirestore(
+              targetUid,
+              readyState.manager,
+              readyState.units,
+              cleanEmail
+            ).catch(() => false),
+            syncWorkspaceToFirestore(targetUid, readyState, cleanEmail, cloudAccount).catch(
+              () => false
+            ),
+          ]);
+        }
         onAuthenticated(cloudAccount);
         return;
       }
 
       setErrorMessage(mapFirebaseAuthErrorPtBr(err));
     } finally {
+      onAuthFlowChange?.(false);
       setIsSubmitting(false);
     }
   };
@@ -454,6 +583,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
 
     const cleanEmail = regEmail.trim().toLowerCase();
     setIsSubmitting(true);
+    onAuthFlowChange?.(true);
     try {
       const fbUser = await registerWithFirebaseEmail({
         name: regName.trim(),
@@ -474,16 +604,38 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
         createdAt: new Date().toISOString(),
       };
 
-      const initialState = storageService.loadStateForUser(newAccount);
+      const initialState: EscalaProState = {
+        ...storageService.loadStateForUser(newAccount),
+        manager: {
+          name: regName.trim(),
+          hospitalName: regHospital.trim(),
+          role: finalRole,
+          sectorName: finalSector,
+          avatarBase64: '',
+          onboardingCompleted: true,
+        },
+        units: validUnits,
+        lastUpdated: new Date().toISOString(),
+      };
       const existingRemote = await loadWorkspaceFromFirestore(newAccount.uid, cleanEmail);
       const finalState = existingRemote
         ? mergeTwoEscalaProStates(initialState, existingRemote)
-        : initialState;
+        : deduplicateEscalaProState(initialState);
 
       storageService.saveStateForUser(newAccount.uid, finalState);
       storageService.saveRegisteredAccountMetadata(newAccount);
       storageService.setActiveSessionAccount(newAccount);
-      await syncWorkspaceToFirestore(newAccount.uid, finalState, cleanEmail, newAccount);
+
+      // Salva imediatamente o perfil na nuvem (/users/{uid} + /workspaces/{uid})
+      await Promise.all([
+        saveUserProfileToFirestore(
+          newAccount.uid,
+          finalState.manager,
+          finalState.units,
+          cleanEmail
+        ),
+        syncWorkspaceToFirestore(newAccount.uid, finalState, cleanEmail, newAccount),
+      ]);
 
       onAuthenticated(newAccount);
     } catch (err) {
@@ -518,16 +670,38 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
             createdAt: new Date().toISOString(),
           };
 
-          const baseState = storageService.loadStateForUser(unifiedAccount);
+          const baseState: EscalaProState = {
+            ...storageService.loadStateForUser(unifiedAccount),
+            manager: {
+              name: regName.trim(),
+              hospitalName: regHospital.trim(),
+              role: finalRole,
+              sectorName: finalSector,
+              avatarBase64: '',
+              onboardingCompleted: true,
+            },
+            units: validUnits,
+            lastUpdated: new Date().toISOString(),
+          };
           const remoteState = await loadWorkspaceFromFirestore(uidToUse, cleanEmail);
           const mergedState = remoteState
             ? mergeTwoEscalaProStates(baseState, remoteState)
-            : baseState;
+            : deduplicateEscalaProState(baseState);
 
           storageService.saveStateForUser(uidToUse, mergedState);
           storageService.saveRegisteredAccountMetadata(unifiedAccount);
           storageService.setActiveSessionAccount(unifiedAccount);
-          await syncWorkspaceToFirestore(uidToUse, mergedState, cleanEmail, unifiedAccount);
+          await Promise.all([
+            saveUserProfileToFirestore(
+              uidToUse,
+              mergedState.manager,
+              mergedState.units,
+              cleanEmail
+            ).catch(() => false),
+            syncWorkspaceToFirestore(uidToUse, mergedState, cleanEmail, unifiedAccount).catch(
+              () => false
+            ),
+          ]);
           onAuthenticated(unifiedAccount);
           return;
         } catch {
@@ -541,6 +715,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
       }
       setErrorMessage(mapFirebaseAuthErrorPtBr(err));
     } finally {
+      onAuthFlowChange?.(false);
       setIsSubmitting(false);
     }
   };

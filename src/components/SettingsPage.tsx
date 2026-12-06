@@ -45,7 +45,10 @@ interface SettingsPageProps {
   onNavigate?: (updates: Partial<NavigationContext>) => void;
   onLogout?: () => void;
   onDeleteAccount?: () => Promise<void> | void;
-  onUpdateManagerAndUnits: (manager: ManagerProfile, units: HospitalUnit[]) => void;
+  onUpdateManagerAndUnits: (
+    manager: ManagerProfile,
+    units: HospitalUnit[]
+  ) => Promise<boolean> | void;
   onUpdatePushConfig: (pushConfig: PushNotificationConfig) => void;
   onUpdateAccessControl?: (updates: Partial<AccessControlConfig>) => void;
   onLoadDemoData: () => void;
@@ -86,6 +89,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const [pushConfig, setPushConfig] = useState<PushNotificationConfig>(state.pushConfig);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [confirmingDeleteAccount, setConfirmingDeleteAccount] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
@@ -116,8 +120,29 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const maxSize = 200;
+        let width = img.width;
+        let height = img.height;
+        if (width > height) {
+          if (width > maxSize) {
+            height *= maxSize / width;
+            width = maxSize;
+          }
+        } else if (height > maxSize) {
+          width *= maxSize / height;
+          height = maxSize;
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, width, height);
+        setAvatarBase64(canvas.toDataURL('image/jpeg', 0.8));
+      };
       if (typeof ev.target?.result === 'string') {
-        setAvatarBase64(ev.target.result);
+        img.src = ev.target.result;
       }
     };
     reader.readAsDataURL(file);
@@ -202,30 +227,41 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       return updated;
     });
     setUnits(nextUnits);
-    syncValidUnitsToApp(nextUnits);
+    if (field === 'shiftMode') {
+      syncValidUnitsToApp(nextUnits);
+    }
   };
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     const validUnits = units
       .map((u) => ({ ...u, name: u.name.trim() }))
       .filter((u) => u.name.length > 0);
     const finalUnits = validUnits.length > 0 ? validUnits : state.units;
     setUnits(finalUnits);
-    onUpdateManagerAndUnits(
-      {
-        name: name.trim(),
-        hospitalName: hospitalName.trim(),
-        role: role.trim(),
-        sectorName: sectorName.trim(),
-        avatarBase64,
-        onboardingCompleted: true,
-      },
-      finalUnits
-    );
-    onUpdatePushConfig(pushConfig);
-    setSaveFeedback('Configurações salvas e sincronizadas com sucesso!');
-    setTimeout(() => setSaveFeedback(null), 4000);
+    setIsSavingProfile(true);
+    try {
+      const savedInCloud = await onUpdateManagerAndUnits(
+        {
+          name: name.trim(),
+          hospitalName: hospitalName.trim(),
+          role: role.trim(),
+          sectorName: sectorName.trim(),
+          avatarBase64,
+          onboardingCompleted: true,
+        },
+        finalUnits
+      );
+      onUpdatePushConfig(pushConfig);
+      setSaveFeedback(
+        savedInCloud === false
+          ? 'Perfil salvo localmente neste aparelho. Será sincronizado na nuvem assim que houver conexão.'
+          : 'Perfil e setores salvos e sincronizados na nuvem com sucesso!'
+      );
+      setTimeout(() => setSaveFeedback(null), 4000);
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   const handleActivatePush = async () => {
@@ -574,6 +610,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               required
                               value={u.name}
                               onChange={(e) => handleUnitChange(u.id, 'name', e.target.value)}
+                              onBlur={() => syncValidUnitsToApp(units)}
                               placeholder="Ex: Recebimento, Farmácia Central, Pronto Socorro..."
                               className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-base text-slate-900"
                             />
@@ -610,6 +647,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               onChange={(e) =>
                                 handleUnitChange(u.id, 'minStaffDay', Number(e.target.value))
                               }
+                              onBlur={() => syncValidUnitsToApp(units)}
                               className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums disabled:bg-slate-100"
                             />
                           </div>
@@ -627,6 +665,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               onChange={(e) =>
                                 handleUnitChange(u.id, 'minStaffNight', Number(e.target.value))
                               }
+                              onBlur={() => syncValidUnitsToApp(units)}
                               className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 tabular-nums disabled:bg-slate-100"
                             />
                           </div>
@@ -672,10 +711,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div className="flex justify-end pt-4 border-t border-slate-100">
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-sm font-bold transition-colors shadow-xs cursor-pointer"
+                  disabled={isSavingProfile}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0d9488] hover:bg-teal-700 disabled:opacity-60 text-white text-sm font-bold transition-colors shadow-xs cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
-                  <span>Salvar Perfil e Setores</span>
+                  <span>{isSavingProfile ? 'Salvando na nuvem...' : 'Salvar Perfil e Setores'}</span>
                 </button>
               </div>
             </section>

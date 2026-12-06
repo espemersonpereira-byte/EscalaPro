@@ -1,5 +1,79 @@
 {
   "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil do usuário/gestor vinculado ao UID do Firebase Auth, sincronizado entre dispositivos.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID do usuário autenticado no Firebase Auth.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "E-mail da conta autenticada.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "name": {
+          "type": "string",
+          "description": "Nome completo do usuário/gestor.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "hospitalName": {
+          "type": "string",
+          "description": "Nome do hospital ou instituição de saúde.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "role": {
+          "type": "string",
+          "description": "Cargo ou função de liderança do usuário.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "sectorName": {
+          "type": "string",
+          "description": "Setor ou departamento principal gerenciado.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Indica se o perfil inicial já foi configurado."
+        },
+        "units": {
+          "type": "array",
+          "description": "Lista limitada (máx. 50) das unidades de escala configuradas no perfil."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criação no servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da última atualização no servidor."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "name",
+        "hospitalName",
+        "role",
+        "sectorName",
+        "onboardingCompleted",
+        "units",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "Workspace": {
       "title": "Workspace",
       "description": "Configuração principal do gestor hospitalar no EscalaPro.",
@@ -393,6 +467,10 @@
     }
   },
   "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil pessoal e institucional do usuário (ManagerProfile + unidades), vinculado ao UID."
+    },
     "/workspaces/{userId}": {
       "schema": { "$ref": "#/entities/Workspace" },
       "description": "Documento principal do espaço de trabalho de cada usuário autenticado."

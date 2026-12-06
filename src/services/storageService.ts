@@ -1692,6 +1692,27 @@ function simpleHashPassword(password: string): string {
   return (h >>> 0).toString(16);
 }
 
+export function hasCompletedManagerProfile(
+  manager?: Partial<EscalaProState['manager']> | null,
+  units?: HospitalUnit[] | null
+): boolean {
+  if (!manager) return false;
+  const name = String(manager.name || '').trim();
+  const hospital = String(manager.hospitalName || '').trim();
+  const role = String(manager.role || '').trim();
+  const sector = String(manager.sectorName || '').trim();
+  const isGenericHospital =
+    !hospital || hospital === 'Instituição' || hospital === 'Hospital / Instituição';
+  const validUnits = Array.isArray(units)
+    ? units.filter((u) => u && String(u.name || '').trim().length > 0)
+    : [];
+
+  if (manager.onboardingCompleted) {
+    return Boolean(name || !isGenericHospital || validUnits.length > 0);
+  }
+  return Boolean(name && !isGenericHospital && (role || sector) && validUnits.length > 0);
+}
+
 export const storageService = {
   loadState(): EscalaProState {
     try {
@@ -1723,19 +1744,29 @@ export const storageService = {
     }
   },
 
+  peekLocalStateForUser(userId: string): EscalaProState | null {
+    try {
+      const userKey = `${USER_STATE_PREFIX}${userId}`;
+      const raw = localStorage.getItem(userKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as EscalaProState;
+      if (!parsed || typeof parsed !== 'object' || !parsed.manager) {
+        return null;
+      }
+      return deduplicateEscalaProState(parsed);
+    } catch {
+      return null;
+    }
+  },
+
   loadStateForUser(user: UserAccount): EscalaProState {
     try {
-      const userKey = `${USER_STATE_PREFIX}${user.uid}`;
-      const raw = localStorage.getItem(userKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as EscalaProState;
-        if (parsed && typeof parsed === 'object' && parsed.manager) {
-          const deduped = deduplicateEscalaProState(parsed);
-          return deduped;
-        }
+      const existingLocal = this.peekLocalStateForUser(user.uid);
+      if (existingLocal) {
+        return existingLocal;
       }
 
-      // Cria estado inicial exclusivamente com os dados escolhidos pelo usuário no cadastro
+      // Cria estado inicial em memória (sem gravar placeholder vazio antes de consultar a nuvem)
       // Usa timestamp 0 para nunca vencer estados já salvos na nuvem em outros dispositivos
       const initial = createBlankInitialState();
       const userUnits =
@@ -1763,7 +1794,9 @@ export const storageService = {
         units: userUnits,
         lastUpdated: new Date(0).toISOString(),
       });
-      localStorage.setItem(userKey, JSON.stringify(initializedState));
+      if (hasCompleteSetup) {
+        localStorage.setItem(`${USER_STATE_PREFIX}${user.uid}`, JSON.stringify(initializedState));
+      }
       return initializedState;
     } catch (e) {
       console.error('Erro ao carregar estado do usuário:', e);

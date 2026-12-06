@@ -26,6 +26,7 @@ import {
   getDocs,
   query,
   serverTimestamp,
+  setDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -35,6 +36,7 @@ import {
   Employee,
   EscalaProState,
   HospitalUnit,
+  ManagerProfile,
   MonthlyScheduleMap,
   ScheduleCellData,
   ShiftStatus,
@@ -43,6 +45,7 @@ import {
 import {
   computeRegimeShiftForDay,
   deduplicateEscalaProState,
+  hasCompletedManagerProfile,
   hydrateTimeTrackingRecord,
   reapplyEmployeeHistoryToSchedules,
 } from './storageService';
@@ -280,6 +283,15 @@ export function subscribeToFirebaseAuth(callback: (user: User | null) => void): 
   return onAuthStateChanged(auth, callback);
 }
 
+export function waitForFirebaseAuthReady(): Promise<User | null> {
+  return new Promise((resolve) => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      unsubscribe();
+      resolve(user);
+    });
+  });
+}
+
 export async function pushWorkspaceToCloudMirror(params: {
   email: string;
   uid: string;
@@ -494,8 +506,455 @@ export function mergeTwoEscalaProStates(
   });
 }
 
+export interface CloudUserProfileResult {
+  exists: boolean;
+  source: 'users' | 'workspace' | 'none';
+  manager: ManagerProfile;
+  units: HospitalUnit[];
+  email: string;
+  updatedAt: string;
+}
+
+function sanitizeUnitsForUserProfile(units: HospitalUnit[]): HospitalUnit[] {
+  if (!Array.isArray(units)) return [];
+  const seenIds = new Set<string>();
+  const sanitized: HospitalUnit[] = [];
+  for (const unit of units) {
+    if (!unit || !String(unit.name || '').trim()) continue;
+    const id = sanitizeId(unit.id || `unit-${sanitized.length + 1}`);
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    const shiftMode: HospitalUnit['shiftMode'] =
+      unit.shiftMode === 'DIURNO' ||
+      unit.shiftMode === 'NOTURNO' ||
+      unit.shiftMode === 'SEG_SEX'
+        ? unit.shiftMode
+        : '24H';
+    sanitized.push({
+      id,
+      name: clampString(unit.name, 1, 100, 'Unidade Hospitalar'),
+      shiftMode,
+      minStaffDay: Math.max(0, Math.min(500, Math.round(Number(unit.minStaffDay) || 0))),
+      minStaffNight: Math.max(0, Math.min(500, Math.round(Number(unit.minStaffNight) || 0))),
+    });
+    if (sanitized.length >= 50) break;
+  }
+  return sanitized;
+}
+
+function parseUnitsFromUserProfileDoc(rawUnits: unknown): HospitalUnit[] {
+  if (!Array.isArray(rawUnits)) return [];
+  const parsed: HospitalUnit[] = [];
+  for (const item of rawUnits) {
+    if (!item || typeof item !== 'object') continue;
+    const u = item as Record<string, unknown>;
+    const name = String(u.name || '').trim();
+    if (!name) continue;
+    const rawMode = String(u.shiftMode || '24H');
+    const shiftMode: HospitalUnit['shiftMode'] =
+      rawMode === 'DIURNO' || rawMode === 'NOTURNO' || rawMode === 'SEG_SEX' ? rawMode : '24H';
+    parsed.push({
+      id: sanitizeId(String(u.id || `unit-${parsed.length + 1}`)),
+      name,
+      shiftMode,
+      minStaffDay: Math.max(0, Math.min(500, Math.round(Number(u.minStaffDay ?? 2) || 0))),
+      minStaffNight: Math.max(0, Math.min(500, Math.round(Number(u.minStaffNight ?? 1) || 0))),
+    });
+  }
+  return parsed;
+}
+
+function extractTimestampIso(raw: unknown): string {
+  if (raw && typeof raw === 'object' && 'toDate' in raw && typeof (raw as { toDate?: unknown }).toDate === 'function') {
+    try {
+      return (raw as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      return new Date(0).toISOString();
+    }
+  }
+  return new Date(0).toISOString();
+}
+
+function buildUserProfilePayloadCore(
+  safeUid: string,
+  manager: ManagerProfile,
+  units: HospitalUnit[],
+  email?: string
+) {
+  const cleanEmail = clampString(email || auth.currentUser?.email || '', 0, 160, '');
+  const sanitizedUnits = sanitizeUnitsForUserProfile(units);
+  const completed = Boolean(
+    manager.onboardingCompleted || hasCompletedManagerProfile(manager, sanitizedUnits)
+  );
+  return {
+    uid: safeUid,
+    email: cleanEmail,
+    name: clampString(manager.name, 1, 120, 'Gestor(a)'),
+    hospitalName: clampString(manager.hospitalName, 1, 150, 'Instituição'),
+    role: clampString(manager.role, 1, 100, 'Gestor(a)'),
+    sectorName: clampString(manager.sectorName, 1, 100, 'Geral'),
+    onboardingCompleted: completed,
+    units: sanitizedUnits,
+  };
+}
+
+function areUserProfileCoresEqual(
+  existing: Record<string, unknown> | undefined,
+  candidate: ReturnType<typeof buildUserProfilePayloadCore>
+): boolean {
+  if (!existing) return false;
+  const scalarKeys: (keyof typeof candidate)[] = [
+    'uid',
+    'email',
+    'name',
+    'hospitalName',
+    'role',
+    'sectorName',
+    'onboardingCompleted',
+  ];
+  for (const key of scalarKeys) {
+    if ((existing[key] ?? null) !== (candidate[key] ?? null)) {
+      return false;
+    }
+  }
+  const existingUnits = parseUnitsFromUserProfileDoc(existing.units);
+  if (existingUnits.length !== candidate.units.length) return false;
+  for (let i = 0; i < candidate.units.length; i++) {
+    const a = existingUnits[i];
+    const b = candidate.units[i];
+    if (
+      a.id !== b.id ||
+      a.name !== b.name ||
+      a.shiftMode !== b.shiftMode ||
+      a.minStaffDay !== b.minStaffDay ||
+      a.minStaffNight !== b.minStaffNight
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
- * Carrega o espaço de trabalho completo do usuário autenticado no Firestore e no espelho de nuvem por e-mail.
+ * Carrega o perfil do usuário (ManagerProfile + unidades de escala) diretamente do Firestore pelo UID.
+ * Retorna `null` se o usuário não estiver autenticado no Firebase ou se não for possível alcançar o Firestore.
+ * Retorna `{ exists: false, ... }` somente quando o Firestore confirma que o perfil realmente não existe na nuvem.
+ */
+export async function loadUserProfileFromFirestore(
+  userId: string
+): Promise<CloudUserProfileResult | null> {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) {
+    return null;
+  }
+
+  const safeUid = sanitizeId(userId);
+  const userRef = doc(db, 'users', safeUid);
+  const wsRef = doc(db, 'workspaces', safeUid);
+
+  try {
+    const [userSnap, wsSnap] = await Promise.all([getDoc(userRef), getDoc(wsRef)]);
+
+    let subcollectionUnits: HospitalUnit[] = [];
+    if (wsSnap.exists()) {
+      try {
+        const qUnits = query(
+          collection(db, 'workspaces', safeUid, 'units'),
+          where('ownerId', '==', safeUid)
+        );
+        const unitsSnap = await getDocs(qUnits);
+        unitsSnap.forEach((docSnap) => {
+          const d = docSnap.data();
+          subcollectionUnits.push({
+            id: docSnap.id,
+            name: String(d.name || 'Unidade Principal'),
+            shiftMode: (d.shiftMode as HospitalUnit['shiftMode']) || '24H',
+            minStaffDay: Number(d.minStaffDay ?? 2),
+            minStaffNight: Number(d.minStaffNight ?? 1),
+          });
+        });
+      } catch (unitErr) {
+        console.warn('Aviso ao ler subcoleção de unidades no perfil:', unitErr);
+      }
+    }
+
+    if (userSnap.exists()) {
+      const uData = userSnap.data();
+      const userUpdatedIso = extractTimestampIso(uData.updatedAt);
+      const userUnits = parseUnitsFromUserProfileDoc(uData.units);
+      const userManager: ManagerProfile = {
+        name: String(uData.name || ''),
+        hospitalName: String(uData.hospitalName || ''),
+        role: String(uData.role || ''),
+        sectorName: String(uData.sectorName || ''),
+        avatarBase64: '',
+        onboardingCompleted: Boolean(
+          uData.onboardingCompleted ||
+            hasCompletedManagerProfile(
+              {
+                name: String(uData.name || ''),
+                hospitalName: String(uData.hospitalName || ''),
+                role: String(uData.role || ''),
+                sectorName: String(uData.sectorName || ''),
+                onboardingCompleted: Boolean(uData.onboardingCompleted),
+              },
+              userUnits.length > 0 ? userUnits : subcollectionUnits
+            )
+        ),
+      };
+
+      if (wsSnap.exists()) {
+        const wsData = wsSnap.data();
+        const wsUpdatedIso = extractTimestampIso(wsData.updatedAt);
+        const wsNewer = new Date(wsUpdatedIso).getTime() > new Date(userUpdatedIso).getTime();
+
+        const resolvedManager: ManagerProfile = {
+          name: (wsNewer ? String(wsData.managerName || '') : userManager.name) || userManager.name || String(wsData.managerName || ''),
+          hospitalName:
+            (wsNewer ? String(wsData.hospitalName || '') : userManager.hospitalName) ||
+            userManager.hospitalName ||
+            String(wsData.hospitalName || ''),
+          role: (wsNewer ? String(wsData.managerRole || '') : userManager.role) || userManager.role || String(wsData.managerRole || ''),
+          sectorName:
+            (wsNewer ? String(wsData.sectorName || '') : userManager.sectorName) ||
+            userManager.sectorName ||
+            String(wsData.sectorName || ''),
+          avatarBase64: '',
+          onboardingCompleted: Boolean(userManager.onboardingCompleted || wsData.onboardingCompleted),
+        };
+
+        const resolvedUnits =
+          wsNewer && subcollectionUnits.length > 0
+            ? subcollectionUnits
+            : userUnits.length > 0
+            ? userUnits
+            : subcollectionUnits;
+
+        return {
+          exists: true,
+          source: 'users',
+          manager: resolvedManager,
+          units: resolvedUnits,
+          email: String(uData.email || auth.currentUser?.email || ''),
+          updatedAt: wsNewer ? wsUpdatedIso : userUpdatedIso,
+        };
+      }
+
+      return {
+        exists: true,
+        source: 'users',
+        manager: userManager,
+        units: userUnits.length > 0 ? userUnits : subcollectionUnits,
+        email: String(uData.email || auth.currentUser?.email || ''),
+        updatedAt: userUpdatedIso,
+      };
+    }
+
+    if (wsSnap.exists()) {
+      const wsData = wsSnap.data();
+      const wsUpdatedIso = extractTimestampIso(wsData.updatedAt);
+      const wsManager: ManagerProfile = {
+        name: String(wsData.managerName || ''),
+        hospitalName: String(wsData.hospitalName || ''),
+        role: String(wsData.managerRole || ''),
+        sectorName: String(wsData.sectorName || ''),
+        avatarBase64: '',
+        onboardingCompleted: Boolean(
+          wsData.onboardingCompleted ||
+            hasCompletedManagerProfile(
+              {
+                name: String(wsData.managerName || ''),
+                hospitalName: String(wsData.hospitalName || ''),
+                role: String(wsData.managerRole || ''),
+                sectorName: String(wsData.sectorName || ''),
+                onboardingCompleted: Boolean(wsData.onboardingCompleted),
+              },
+              subcollectionUnits
+            )
+        ),
+      };
+
+      // Backfill silencioso para /users/{uid} preservando todos os dados existentes do workspace
+      if (wsManager.onboardingCompleted) {
+        const core = buildUserProfilePayloadCore(
+          safeUid,
+          wsManager,
+          subcollectionUnits,
+          auth.currentUser?.email || ''
+        );
+        setDoc(userRef, {
+          ...core,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }).catch((err) => {
+          console.warn('Aviso ao preencher /users/{uid} a partir do workspace:', err);
+        });
+      }
+
+      return {
+        exists: true,
+        source: 'workspace',
+        manager: wsManager,
+        units: subcollectionUnits,
+        email: String(auth.currentUser?.email || ''),
+        updatedAt: wsUpdatedIso,
+      };
+    }
+
+    return {
+      exists: false,
+      source: 'none',
+      manager: {
+        name: '',
+        hospitalName: '',
+        role: '',
+        sectorName: '',
+        avatarBase64: '',
+        onboardingCompleted: false,
+      },
+      units: [],
+      email: String(auth.currentUser?.email || ''),
+      updatedAt: new Date(0).toISOString(),
+    };
+  } catch (error) {
+    console.warn('Aviso ao consultar perfil do usuário no Firestore:', error);
+    return null;
+  }
+}
+
+/**
+ * Salva imediatamente o perfil do usuário (ManagerProfile + unidades de escala) no Firestore
+ * em /users/{uid}, mantendo também /workspaces/{uid} e /workspaces/{uid}/units/{unitId} sincronizados.
+ */
+export async function saveUserProfileToFirestore(
+  userId: string,
+  manager: ManagerProfile,
+  units: HospitalUnit[],
+  email?: string
+): Promise<boolean> {
+  if (!auth.currentUser || auth.currentUser.uid !== userId) {
+    return false;
+  }
+
+  const safeUid = sanitizeId(userId);
+  const userRef = doc(db, 'users', safeUid);
+  const userPath = `users/${safeUid}`;
+  const wsRef = doc(db, 'workspaces', safeUid);
+  const wsPath = `workspaces/${safeUid}`;
+
+  let existingUserSnap;
+  let existingWsSnap;
+  let existingUnitsSnap;
+  try {
+    [existingUserSnap, existingWsSnap, existingUnitsSnap] = await Promise.all([
+      getDoc(userRef),
+      getDoc(wsRef),
+      getDocs(query(collection(db, 'workspaces', safeUid, 'units'), where('ownerId', '==', safeUid))),
+    ]);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
+
+  const existingUserData = existingUserSnap?.exists() ? existingUserSnap.data() : undefined;
+  const existingWsData = existingWsSnap?.exists() ? existingWsSnap.data() : undefined;
+
+  const userProfileCore = buildUserProfilePayloadCore(safeUid, manager, units, email);
+  const wsCore = {
+    ownerId: safeUid,
+    managerName: userProfileCore.name,
+    managerRole: userProfileCore.role,
+    sectorName: userProfileCore.sectorName,
+    hospitalName: userProfileCore.hospitalName,
+    onboardingCompleted: userProfileCore.onboardingCompleted,
+    pushEnabled: Boolean(existingWsData?.pushEnabled ?? false),
+    pushTime: clampString(String(existingWsData?.pushTime || '06:30'), 4, 10, '06:30'),
+  };
+
+  // Onda 0: grava /users/{uid} e /workspaces/{uid} primeiro (necessário antes de criar /workspaces/{uid}/units/{id})
+  const wave0Ops: BatchWriteOp[] = [];
+  if (!areUserProfileCoresEqual(existingUserData, userProfileCore)) {
+    wave0Ops.push({
+      kind: 'set',
+      ref: userRef,
+      path: userPath,
+      data: {
+        ...userProfileCore,
+        createdAt: existingUserData ? existingUserData.createdAt : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  if (
+    !shallowEqualFields(existingWsData, wsCore, [
+      'ownerId',
+      'managerName',
+      'managerRole',
+      'sectorName',
+      'hospitalName',
+      'onboardingCompleted',
+      'pushEnabled',
+      'pushTime',
+    ])
+  ) {
+    wave0Ops.push({
+      kind: 'set',
+      ref: wsRef,
+      path: wsPath,
+      data: {
+        ...wsCore,
+        createdAt: existingWsData ? existingWsData.createdAt : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  await commitBatchWave(wave0Ops);
+
+  // Onda 1: garante todas as unidades do perfil em /workspaces/{uid}/units/{unitId}
+  const existingUnitsMap = new Map<string, Record<string, unknown>>();
+  existingUnitsSnap?.forEach((d) => existingUnitsMap.set(d.id, d.data()));
+
+  const wave1Ops: BatchWriteOp[] = [];
+  for (const unit of userProfileCore.units) {
+    const unitRef = doc(db, 'workspaces', safeUid, 'units', unit.id);
+    const unitPath = `workspaces/${safeUid}/units/${unit.id}`;
+    const existingUnit = existingUnitsMap.get(unit.id);
+    const unitCore = {
+      ownerId: safeUid,
+      name: unit.name,
+      shiftMode: unit.shiftMode,
+      minStaffDay: unit.minStaffDay,
+      minStaffNight: unit.minStaffNight,
+    };
+
+    if (
+      !shallowEqualFields(existingUnit, unitCore, [
+        'ownerId',
+        'name',
+        'shiftMode',
+        'minStaffDay',
+        'minStaffNight',
+      ])
+    ) {
+      wave1Ops.push({
+        kind: 'set',
+        ref: unitRef,
+        path: unitPath,
+        data: {
+          ...unitCore,
+          createdAt: existingUnit ? existingUnit.createdAt : serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  await commitBatchWave(wave1Ops);
+  return true;
+}
+
+/**
+ * Carrega o espaço de trabalho completo e o perfil do usuário autenticado no Firestore e no espelho de nuvem.
  */
 export async function loadWorkspaceFromFirestore(
   userId: string,
@@ -511,20 +970,77 @@ export async function loadWorkspaceFromFirestore(
   }
 
   const safeUid = sanitizeId(userId);
-  const workspacePath = `workspaces/${safeUid}`;
+  let userProfileSnap;
   let workspaceSnap;
   try {
-    workspaceSnap = await getDoc(doc(db, 'workspaces', safeUid));
+    [userProfileSnap, workspaceSnap] = await Promise.all([
+      getDoc(doc(db, 'users', safeUid)),
+      getDoc(doc(db, 'workspaces', safeUid)),
+    ]);
   } catch (error) {
     console.warn('Aviso ao consultar Firestore, usando espelho em nuvem:', error);
     return mirrorState;
   }
 
-  if (!workspaceSnap || !workspaceSnap.exists()) {
+  const hasUserProfileDoc = Boolean(userProfileSnap && userProfileSnap.exists());
+  const hasWorkspaceDoc = Boolean(workspaceSnap && workspaceSnap.exists());
+
+  if (!hasUserProfileDoc && !hasWorkspaceDoc) {
     return mirrorState;
   }
 
-  const wsData = workspaceSnap.data();
+  const userProfileData = hasUserProfileDoc ? userProfileSnap!.data() : undefined;
+  const userProfileUpdatedIso = userProfileData
+    ? extractTimestampIso(userProfileData.updatedAt)
+    : new Date(0).toISOString();
+  const profileUnits = userProfileData
+    ? parseUnitsFromUserProfileDoc(userProfileData.units)
+    : [];
+
+  // Caso exista apenas /users/{uid} (perfil salvo antes de criar dados de equipe/escala)
+  if (!hasWorkspaceDoc && userProfileData) {
+    const profileOnlyState = deduplicateEscalaProState({
+      manager: {
+        name: String(userProfileData.name || ''),
+        hospitalName: String(userProfileData.hospitalName || ''),
+        role: String(userProfileData.role || ''),
+        sectorName: String(userProfileData.sectorName || ''),
+        avatarBase64: '',
+        onboardingCompleted: Boolean(
+          userProfileData.onboardingCompleted ||
+            hasCompletedManagerProfile(
+              {
+                name: String(userProfileData.name || ''),
+                hospitalName: String(userProfileData.hospitalName || ''),
+                role: String(userProfileData.role || ''),
+                sectorName: String(userProfileData.sectorName || ''),
+                onboardingCompleted: Boolean(userProfileData.onboardingCompleted),
+              },
+              profileUnits
+            )
+        ),
+      },
+      units: profileUnits,
+      customRoles: [],
+      employees: [],
+      schedules: {},
+      pushConfig: {
+        enabled: false,
+        alertUncoveredShift1hBefore: true,
+        dailySummaryAt0630: true,
+        instantCertificateAlert: true,
+        webhookOrVapidKey: '',
+      },
+      lastUpdated: userProfileUpdatedIso,
+    });
+
+    if (mirrorState) {
+      return mergeTwoEscalaProStates(profileOnlyState, mirrorState);
+    }
+    return profileOnlyState;
+  }
+
+  const wsData: Record<string, unknown> = workspaceSnap?.data() || {};
 
   // 1. Unidades
   const unitsPath = `workspaces/${safeUid}/units`;
@@ -651,21 +1167,78 @@ export async function loadWorkspaceFromFirestore(
   }
 
   const finalSchedules = reapplyEmployeeHistoryToSchedules(employees, schedules);
-  const remoteUpdatedIso =
-    wsData.updatedAt && typeof wsData.updatedAt.toDate === 'function'
-      ? wsData.updatedAt.toDate().toISOString()
-      : new Date(0).toISOString();
+  const wsUpdatedIso = extractTimestampIso(wsData.updatedAt);
+  const profileIsNewer =
+    Boolean(userProfileData) &&
+    new Date(userProfileUpdatedIso).getTime() >= new Date(wsUpdatedIso).getTime();
+
+  const resolvedManager: ManagerProfile = {
+    name:
+      (profileIsNewer ? String(userProfileData?.name || '') : String(wsData.managerName || '')) ||
+      String(wsData.managerName || '') ||
+      String(userProfileData?.name || ''),
+    hospitalName:
+      (profileIsNewer
+        ? String(userProfileData?.hospitalName || '')
+        : String(wsData.hospitalName || '')) ||
+      String(wsData.hospitalName || '') ||
+      String(userProfileData?.hospitalName || ''),
+    role:
+      (profileIsNewer ? String(userProfileData?.role || '') : String(wsData.managerRole || '')) ||
+      String(wsData.managerRole || '') ||
+      String(userProfileData?.role || ''),
+    sectorName:
+      (profileIsNewer
+        ? String(userProfileData?.sectorName || '')
+        : String(wsData.sectorName || '')) ||
+      String(wsData.sectorName || '') ||
+      String(userProfileData?.sectorName || ''),
+    avatarBase64: '',
+    onboardingCompleted: Boolean(
+      wsData.onboardingCompleted ||
+        userProfileData?.onboardingCompleted ||
+        hasCompletedManagerProfile(
+          {
+            name: String(wsData.managerName || userProfileData?.name || ''),
+            hospitalName: String(wsData.hospitalName || userProfileData?.hospitalName || ''),
+            role: String(wsData.managerRole || userProfileData?.role || ''),
+            sectorName: String(wsData.sectorName || userProfileData?.sectorName || ''),
+            onboardingCompleted: Boolean(
+              wsData.onboardingCompleted || userProfileData?.onboardingCompleted
+            ),
+          },
+          units.length > 0 ? units : profileUnits
+        )
+    ),
+  };
+
+  const resolvedUnits = units.length > 0 ? units : profileUnits;
+
+  // Se o workspace já existia no Firestore mas ainda não tinha /users/{uid}, cria o espelho de perfil em /users/{uid} sem apagar nada
+  if (!hasUserProfileDoc && resolvedManager.onboardingCompleted) {
+    const core = buildUserProfilePayloadCore(
+      safeUid,
+      resolvedManager,
+      resolvedUnits,
+      email || auth.currentUser?.email || ''
+    );
+    setDoc(doc(db, 'users', safeUid), {
+      ...core,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }).catch((err) => {
+      console.warn('Aviso ao sincronizar /users/{uid} a partir do workspace existente:', err);
+    });
+  }
+
+  const latestRemoteIso =
+    new Date(userProfileUpdatedIso).getTime() > new Date(wsUpdatedIso).getTime()
+      ? userProfileUpdatedIso
+      : wsUpdatedIso;
 
   const firestoreState = deduplicateEscalaProState({
-    manager: {
-      name: String(wsData.managerName || ''),
-      hospitalName: String(wsData.hospitalName || ''),
-      role: String(wsData.managerRole || ''),
-      sectorName: String(wsData.sectorName || ''),
-      avatarBase64: '',
-      onboardingCompleted: Boolean(wsData.onboardingCompleted),
-    },
-    units,
+    manager: resolvedManager,
+    units: resolvedUnits,
     customRoles: [],
     employees,
     schedules: finalSchedules,
@@ -676,7 +1249,7 @@ export async function loadWorkspaceFromFirestore(
       instantCertificateAlert: true,
       webhookOrVapidKey: '',
     },
-    lastUpdated: remoteUpdatedIso,
+    lastUpdated: latestRemoteIso,
   });
 
   if (mirrorState) {
@@ -762,26 +1335,31 @@ async function performSyncWorkspaceToFirestore(
     }
   }
 
+  const hasProfileReady = hasCompletedManagerProfile(state.manager, state.units);
   if (
     !auth.currentUser ||
     auth.currentUser.uid !== userId ||
-    !state.manager.onboardingCompleted
+    (!state.manager.onboardingCompleted && !hasProfileReady)
   ) {
     return syncedMirror;
   }
 
   const safeUid = sanitizeId(userId);
+  const userRef = doc(db, 'users', safeUid);
+  const userPath = `users/${safeUid}`;
   const wsRef = doc(db, 'workspaces', safeUid);
   const wsPath = `workspaces/${safeUid}`;
 
-  // Leituras em paralelo (5 chamadas simultâneas no máximo em vez de 300 sequenciais)
+  // Leituras em paralelo (perfil do usuário + workspace + subcoleções)
+  let existingUserSnap;
   let existingWsSnap;
   let unitsSnap;
   let empsSnap;
   let absSnap;
   let cellsSnap;
   try {
-    [existingWsSnap, unitsSnap, empsSnap, absSnap, cellsSnap] = await Promise.all([
+    [existingUserSnap, existingWsSnap, unitsSnap, empsSnap, absSnap, cellsSnap] = await Promise.all([
+      getDoc(userRef),
       getDoc(wsRef),
       getDocs(query(collection(db, 'workspaces', safeUid, 'units'), where('ownerId', '==', safeUid))),
       getDocs(
@@ -813,16 +1391,39 @@ async function performSyncWorkspaceToFirestore(
   const existingCellsMap = new Map<string, Record<string, unknown>>();
   cellsSnap?.forEach((d) => existingCellsMap.set(d.id, d.data()));
 
-  // Onda 1: Workspace + Unidades (precisam estar gravadas antes de criar colaboradores por causa do exists() nas regras)
-  const wave1Ops: BatchWriteOp[] = [];
+  // Onda 0: Perfil (/users/{uid}) + Documento Workspace (/workspaces/{uid})
+  // Precisam estar gravados ANTES das unidades porque as regras verificam exists(/workspaces/{uid})
+  const wave0Ops: BatchWriteOp[] = [];
+  const existingUserData = existingUserSnap?.exists() ? existingUserSnap.data() : undefined;
   const existingWsData = existingWsSnap?.exists() ? existingWsSnap.data() : undefined;
+
+  const userProfileCore = buildUserProfilePayloadCore(
+    safeUid,
+    state.manager,
+    state.units,
+    emailToSync
+  );
+
+  if (!areUserProfileCoresEqual(existingUserData, userProfileCore)) {
+    wave0Ops.push({
+      kind: 'set',
+      ref: userRef,
+      path: userPath,
+      data: {
+        ...userProfileCore,
+        createdAt: existingUserData ? existingUserData.createdAt : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
   const wsCore = {
     ownerId: safeUid,
-    managerName: clampString(state.manager.name, 1, 120, 'Gestor(a)'),
-    managerRole: clampString(state.manager.role, 1, 100, 'Gestor(a)'),
-    sectorName: clampString(state.manager.sectorName, 1, 100, 'Geral'),
-    hospitalName: clampString(state.manager.hospitalName, 1, 150, 'Instituição'),
-    onboardingCompleted: Boolean(state.manager.onboardingCompleted),
+    managerName: userProfileCore.name,
+    managerRole: userProfileCore.role,
+    sectorName: userProfileCore.sectorName,
+    hospitalName: userProfileCore.hospitalName,
+    onboardingCompleted: userProfileCore.onboardingCompleted,
     pushEnabled: Boolean(state.pushConfig.enabled),
     pushTime: '06:30',
   };
@@ -838,7 +1439,7 @@ async function performSyncWorkspaceToFirestore(
       'pushTime',
     ])
   ) {
-    wave1Ops.push({
+    wave0Ops.push({
       kind: 'set',
       ref: wsRef,
       path: wsPath,
@@ -850,8 +1451,13 @@ async function performSyncWorkspaceToFirestore(
     });
   }
 
+  await commitBatchWave(wave0Ops);
+
+  // Onda 1: Unidades (precisam estar gravadas antes de criar colaboradores por causa do exists() nas regras)
+  const wave1Ops: BatchWriteOp[] = [];
   const activeUnitDocIds = new Set<string>();
   for (const unit of state.units) {
+    if (!unit || !String(unit.name || '').trim()) continue;
     const unitId = sanitizeId(unit.id);
     activeUnitDocIds.add(unitId);
     const unitRef = doc(db, 'workspaces', safeUid, 'units', unitId);

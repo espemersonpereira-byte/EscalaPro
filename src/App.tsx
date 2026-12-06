@@ -32,6 +32,7 @@ import {
   generateAutomaticScheduleForMonth,
   getEffectiveAccessContext,
   getYearMonthKey,
+  hasCompletedManagerProfile,
   parseIsoDateParts,
   reapplyEmployeeHistoryToSchedules,
   removeCoveredFaltasFromHistory,
@@ -41,11 +42,14 @@ import {
 import {
   auth,
   deleteUserAccountFromCloud,
+  loadUserProfileFromFirestore,
   loadWorkspaceFromFirestore,
   mergeTwoEscalaProStates,
+  saveUserProfileToFirestore,
   signOutFirebase,
   subscribeToFirebaseAuth,
   syncWorkspaceToFirestore,
+  waitForFirebaseAuthReady,
 } from './services/firebaseService';
 import { Logo } from './components/Logo';
 import { SplashScreen } from './components/SplashScreen';
@@ -102,12 +106,17 @@ export default function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'syncing' | 'synced'>('idle');
-  const [isCloudHydrating, setIsCloudHydrating] = useState<boolean>(false);
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(false);
+  const [resolvedProfileUid, setResolvedProfileUid] = useState<string | null>(null);
+  const [isCloudHydrating, setIsCloudHydrating] = useState<boolean>(() =>
+    Boolean(storageService.getActiveSessionAccount())
+  );
   const [syncNoticeMsg, setSyncNoticeMsg] = useState<string | null>(null);
   const [isCheckingVerification, setIsCheckingVerification] = useState<boolean>(false);
   const syncTimeoutRef = useRef<number | null>(null);
   const isPushingRef = useRef<boolean>(false);
   const isHydratingRef = useRef<boolean>(false);
+  const authFlowInProgressRef = useRef<boolean>(false);
   const hydratedUidRef = useRef<string | null>(null);
   const hydratedFirestoreUidRef = useRef<string | null>(null);
   const mutationVersionRef = useRef<number>(0);
@@ -207,8 +216,6 @@ export default function App() {
   };
 
   const hydrateCloudAccount = async (account: UserAccount, forceManualSync = false) => {
-    const hasFirebaseAuthNow = Boolean(auth.currentUser && auth.currentUser.uid === account.uid);
-
     if (
       !forceManualSync &&
       isHydratingRef.current &&
@@ -220,107 +227,225 @@ export default function App() {
       !forceManualSync &&
       hydratedFirestoreUidRef.current === account.uid
     ) {
+      setResolvedProfileUid(account.uid);
+      setIsCloudHydrating(false);
       return;
     }
 
     isHydratingRef.current = true;
     hydratedUidRef.current = account.uid;
-    if (hasFirebaseAuthNow) {
-      hydratedFirestoreUidRef.current = account.uid;
-    }
+    setIsCloudHydrating(true);
+    setCloudSyncStatus('syncing');
+
+    let finalAccountUid = account.uid;
 
     try {
-      let localUserState = storageService.loadStateForUser(account);
-      const orphaned = storageService.findOrphanedLocalWorkspace(account.uid);
+      // Aguarda a inicialização do Firebase Auth antes de consultar o perfil na nuvem pelo UID
+      let fbUser = auth.currentUser;
+      if (!fbUser && account.authMode !== 'account-credentials') {
+        fbUser = await waitForFirebaseAuthReady();
+      }
 
-      if (
-        !localUserState.manager.onboardingCompleted &&
-        localUserState.employees.length === 0 &&
-        orphaned
-      ) {
+      const effectiveUid =
+        fbUser &&
+        (fbUser.uid === account.uid ||
+          (fbUser.email &&
+            account.email &&
+            fbUser.email.trim().toLowerCase() === account.email.trim().toLowerCase()))
+          ? fbUser.uid
+          : account.uid;
+
+      finalAccountUid = effectiveUid;
+
+      const effectiveAccount: UserAccount =
+        effectiveUid !== account.uid
+          ? {
+              ...account,
+              uid: effectiveUid,
+              email: fbUser?.email || account.email,
+              photoURL: fbUser?.photoURL || account.photoURL,
+            }
+          : account;
+
+      const hasFirebaseAuthNow = Boolean(
+        auth.currentUser && auth.currentUser.uid === effectiveUid
+      );
+      if (hasFirebaseAuthNow) {
+        hydratedFirestoreUidRef.current = effectiveUid;
+      }
+
+      // Inspeciona cache local existente sem apagar nada
+      const existingDirectLocal = storageService.peekLocalStateForUser(effectiveUid);
+      const legacyLocalForOldUid =
+        effectiveUid !== account.uid
+          ? storageService.peekLocalStateForUser(account.uid)
+          : null;
+      const orphaned = storageService.findOrphanedLocalWorkspace(effectiveUid);
+
+      let localUserState =
+        existingDirectLocal ||
+        legacyLocalForOldUid ||
+        storageService.loadStateForUser(effectiveAccount);
+
+      const localHasCompletedProfile =
+        hasCompletedManagerProfile(localUserState.manager, localUserState.units) ||
+        localUserState.employees.length > 0;
+
+      if (!localHasCompletedProfile && orphaned) {
         localUserState = orphaned.state;
-        storageService.saveStateForUser(account.uid, localUserState);
-        try {
-          localStorage.removeItem(orphaned.storageKey);
-        } catch {
-          // ignora erro ao limpar chave legada
-        }
       } else if (orphaned && orphaned.state.employees.length > 0) {
         localUserState = mergeTwoEscalaProStates(localUserState, orphaned.state);
-        storageService.saveStateForUser(account.uid, localUserState);
       }
 
-      setState(localUserState);
+      // Consulta o perfil na nuvem (/users/{uid}) e o workspace completo (/workspaces/{uid} + espelho) pelo UID
+      const [cloudProfile, remoteWorkspace] = await Promise.all([
+        hasFirebaseAuthNow ? loadUserProfileFromFirestore(effectiveUid) : Promise.resolve(null),
+        loadWorkspaceFromFirestore(effectiveUid, effectiveAccount.email),
+      ]);
 
-      if (!localUserState.manager.onboardingCompleted) {
-        setIsCloudHydrating(true);
-      }
-      setCloudSyncStatus('syncing');
+      const remoteWorkspaceHasProfile = Boolean(
+        remoteWorkspace &&
+          (hasCompletedManagerProfile(remoteWorkspace.manager, remoteWorkspace.units) ||
+            remoteWorkspace.employees.length > 0)
+      );
+      const cloudProfileExists = Boolean(cloudProfile?.exists || remoteWorkspaceHasProfile);
 
-      // Consulta primeiro a nuvem (Firestore + espelho) para verificar se há dados mais novos vindos de outro aparelho (Celular ou PC)
-      const remoteState = await loadWorkspaceFromFirestore(account.uid, account.email);
+      if (cloudProfileExists) {
+        // Monta o estado autoritativo vindo da nuvem (combinando /users/{uid} e /workspaces/{uid})
+        let remoteState: EscalaProState;
+        if (remoteWorkspace) {
+          const cloudMgr = cloudProfile?.exists ? cloudProfile.manager : undefined;
+          const cloudUnits =
+            cloudProfile?.exists && cloudProfile.units.length > 0 ? cloudProfile.units : [];
+          remoteState = deduplicateEscalaProState({
+            ...remoteWorkspace,
+            manager: {
+              ...remoteWorkspace.manager,
+              name: remoteWorkspace.manager.name || cloudMgr?.name || effectiveAccount.name || '',
+              hospitalName:
+                remoteWorkspace.manager.hospitalName ||
+                cloudMgr?.hospitalName ||
+                effectiveAccount.hospitalName ||
+                '',
+              role: remoteWorkspace.manager.role || cloudMgr?.role || effectiveAccount.role || '',
+              sectorName:
+                remoteWorkspace.manager.sectorName ||
+                cloudMgr?.sectorName ||
+                effectiveAccount.sectorName ||
+                '',
+              avatarBase64:
+                remoteWorkspace.manager.avatarBase64 || localUserState.manager.avatarBase64 || '',
+              onboardingCompleted: true,
+            },
+            units: remoteWorkspace.units.length > 0 ? remoteWorkspace.units : cloudUnits,
+          });
+        } else {
+          remoteState = deduplicateEscalaProState({
+            ...localUserState,
+            manager: {
+              ...cloudProfile!.manager,
+              avatarBase64: localUserState.manager.avatarBase64 || '',
+              onboardingCompleted: true,
+            },
+            units:
+              cloudProfile!.units.length > 0 ? cloudProfile!.units : localUserState.units,
+            lastUpdated: cloudProfile!.updatedAt || new Date().toISOString(),
+          });
+        }
 
-      if (remoteState) {
         const rawLocalTime = new Date(localUserState.lastUpdated || 0).getTime();
         const rawRemoteTime = new Date(remoteState.lastUpdated || 0).getTime();
         const localTime = Number.isFinite(rawLocalTime) ? rawLocalTime : 0;
         const remoteTime = Number.isFinite(rawRemoteTime) ? rawRemoteTime : 0;
         const localEmpCount = localUserState.employees.length;
         const remoteEmpCount = remoteState.employees.length;
+        const localProfileReady = hasCompletedManagerProfile(
+          localUserState.manager,
+          localUserState.units
+        );
 
-        const baseWinner =
-          localEmpCount === 0 && remoteEmpCount > 0
-            ? deduplicateEscalaProState(remoteState)
-            : remoteEmpCount === 0 && localEmpCount > 0
-            ? deduplicateEscalaProState(localUserState)
-            : remoteTime > localTime
-            ? deduplicateEscalaProState(remoteState)
-            : deduplicateEscalaProState(localUserState);
+        let baseWinner: EscalaProState;
+        let losingSide: EscalaProState;
 
-        const losingSide =
-          baseWinner === remoteState || remoteTime > localTime
-            ? localUserState
-            : remoteState;
-        const { state: finalState, preservedAny } = preserveHourBankFromSibling(
+        if (!localProfileReady && localEmpCount === 0) {
+          // Aparelho novo / cache vazio: perfil da nuvem sempre prevalece
+          baseWinner = remoteState;
+          losingSide = localUserState;
+        } else if (localEmpCount === 0 && remoteEmpCount > 0) {
+          baseWinner = remoteState;
+          losingSide = localUserState;
+        } else if (remoteEmpCount === 0 && localEmpCount > 0) {
+          baseWinner = mergeTwoEscalaProStates(remoteState, localUserState);
+          losingSide = remoteState;
+        } else if (remoteTime >= localTime) {
+          baseWinner = remoteState;
+          losingSide = localUserState;
+        } else {
+          baseWinner = localUserState;
+          losingSide = remoteState;
+        }
+
+        const { state: preservedState, preservedAny } = preserveHourBankFromSibling(
           baseWinner,
           losingSide
         );
 
+        const finalState = deduplicateEscalaProState({
+          ...preservedState,
+          manager: {
+            ...preservedState.manager,
+            name: preservedState.manager.name || remoteState.manager.name,
+            hospitalName:
+              preservedState.manager.hospitalName || remoteState.manager.hospitalName,
+            role: preservedState.manager.role || remoteState.manager.role,
+            sectorName: preservedState.manager.sectorName || remoteState.manager.sectorName,
+            avatarBase64:
+              preservedState.manager.avatarBase64 || localUserState.manager.avatarBase64 || '',
+            onboardingCompleted: true,
+          },
+          units:
+            preservedState.units.length > 0 ? preservedState.units : remoteState.units,
+        });
+
         // Marca versão sincronizada para impedir push redundante gerado pela própria hidratação
         syncedVersionRef.current = mutationVersionRef.current;
-        storageService.saveStateForUser(account.uid, finalState);
+        storageService.saveStateForUser(effectiveUid, finalState);
         setState(finalState);
 
-        if (orphaned) {
-          try {
-            localStorage.removeItem(orphaned.storageKey);
-          } catch {
-            // ignora
-          }
-        }
-
         const mergedAccount: UserAccount = {
-          ...account,
+          ...effectiveAccount,
           emailVerified: true,
-          name: finalState.manager.name || account.name,
-          hospitalName: finalState.manager.hospitalName || account.hospitalName,
-          sectorName: finalState.manager.sectorName || account.sectorName,
-          role: finalState.manager.role || account.role,
-          units: finalState.units.length > 0 ? finalState.units : account.units,
+          name: finalState.manager.name || effectiveAccount.name,
+          hospitalName: finalState.manager.hospitalName || effectiveAccount.hospitalName,
+          sectorName: finalState.manager.sectorName || effectiveAccount.sectorName,
+          role: finalState.manager.role || effectiveAccount.role,
+          units: finalState.units.length > 0 ? finalState.units : effectiveAccount.units,
         };
         storageService.saveRegisteredAccountMetadata(mergedAccount);
         storageService.setActiveSessionAccount(mergedAccount);
         setCurrentUser(mergedAccount);
 
-        // Só reenvia para a nuvem se o estado local tinha alterações mais novas, saldos preservados ou sincronização manual
+        const needsProfileBackfill = Boolean(
+          hasFirebaseAuthNow && (!cloudProfile || cloudProfile.source !== 'users')
+        );
         const shouldPushUp =
           forceManualSync ||
           preservedAny ||
-          localTime > remoteTime ||
+          (localProfileReady && localTime > remoteTime) ||
           (remoteEmpCount === 0 && localEmpCount > 0) ||
-          Boolean(orphaned);
+          needsProfileBackfill;
 
         if (shouldPushUp) {
+          if (hasFirebaseAuthNow) {
+            await saveUserProfileToFirestore(
+              mergedAccount.uid,
+              finalState.manager,
+              finalState.units,
+              mergedAccount.email
+            ).catch((err) => {
+              console.warn('Aviso ao atualizar perfil na nuvem durante hidratação:', err);
+            });
+          }
           await syncWorkspaceToFirestore(
             mergedAccount.uid,
             finalState,
@@ -329,39 +454,133 @@ export default function App() {
           );
         }
         setCloudSyncStatus('synced');
-      } else if (localUserState.manager.onboardingCompleted) {
-        const pushed = await syncWorkspaceToFirestore(
-          account.uid,
-          localUserState,
-          account.email,
-          account
-        );
-        setCloudSyncStatus(pushed ? 'synced' : 'idle');
       } else {
-        setCloudSyncStatus('idle');
+        // Perfil não existe ainda na nuvem: verifica se existe perfil local neste aparelho para migrar (sem apagar nada)
+        const hasLocalProfileToMigrate =
+          hasCompletedManagerProfile(localUserState.manager, localUserState.units) ||
+          localUserState.employees.length > 0 ||
+          hasCompletedManagerProfile(
+            {
+              name: effectiveAccount.name,
+              hospitalName: effectiveAccount.hospitalName,
+              role: effectiveAccount.role,
+              sectorName: effectiveAccount.sectorName,
+              onboardingCompleted: false,
+            },
+            effectiveAccount.units
+          );
+
+        if (hasLocalProfileToMigrate) {
+          const migratedState = deduplicateEscalaProState({
+            ...localUserState,
+            manager: {
+              ...localUserState.manager,
+              name: localUserState.manager.name || effectiveAccount.name || '',
+              hospitalName:
+                localUserState.manager.hospitalName || effectiveAccount.hospitalName || '',
+              role: localUserState.manager.role || effectiveAccount.role || '',
+              sectorName: localUserState.manager.sectorName || effectiveAccount.sectorName || '',
+              onboardingCompleted: true,
+            },
+            units:
+              localUserState.units.length > 0
+                ? localUserState.units
+                : effectiveAccount.units || [],
+            lastUpdated:
+              localUserState.lastUpdated &&
+              new Date(localUserState.lastUpdated).getTime() > 0
+                ? localUserState.lastUpdated
+                : new Date().toISOString(),
+          });
+
+          const migratedAccount: UserAccount = {
+            ...effectiveAccount,
+            emailVerified: true,
+            name: migratedState.manager.name || effectiveAccount.name,
+            hospitalName: migratedState.manager.hospitalName || effectiveAccount.hospitalName,
+            sectorName: migratedState.manager.sectorName || effectiveAccount.sectorName,
+            role: migratedState.manager.role || effectiveAccount.role,
+            units: migratedState.units.length > 0 ? migratedState.units : effectiveAccount.units,
+          };
+
+          syncedVersionRef.current = mutationVersionRef.current;
+          storageService.saveStateForUser(effectiveUid, migratedState);
+          storageService.saveRegisteredAccountMetadata(migratedAccount);
+          storageService.setActiveSessionAccount(migratedAccount);
+          setState(migratedState);
+          setCurrentUser(migratedAccount);
+
+          let pushedProfile = false;
+          if (hasFirebaseAuthNow) {
+            pushedProfile = await saveUserProfileToFirestore(
+              migratedAccount.uid,
+              migratedState.manager,
+              migratedState.units,
+              migratedAccount.email
+            ).catch((err) => {
+              console.warn('Aviso ao migrar perfil local para a nuvem:', err);
+              return false;
+            });
+          }
+          const pushedWorkspace = await syncWorkspaceToFirestore(
+            migratedAccount.uid,
+            migratedState,
+            migratedAccount.email,
+            migratedAccount
+          );
+          setCloudSyncStatus(pushedProfile || pushedWorkspace ? 'synced' : 'idle');
+        } else {
+          // Confirmado que não existe perfil na nuvem nem localmente: permite exibir a tela de configuração inicial
+          syncedVersionRef.current = mutationVersionRef.current;
+          setState(localUserState);
+          setCurrentUser(effectiveAccount);
+          setCloudSyncStatus('idle');
+        }
       }
     } catch (err) {
       console.error('Aviso na sincronização com a nuvem:', err);
       setCloudSyncStatus('idle');
     } finally {
       isHydratingRef.current = false;
+      setResolvedProfileUid(finalAccountUid);
       setIsCloudHydrating(false);
     }
   };
 
-  // Hidrata e sincroniza automaticamente na abertura do App (mesmo para sessões já ativas no celular ou PC)
-  useEffect(() => {
-    const activeAcc = storageService.getActiveSessionAccount();
-    if (activeAcc && hydratedUidRef.current !== activeAcc.uid) {
-      hydrateCloudAccount(activeAcc);
-    }
-  }, []);
-
-  // Escuta autenticação Firebase (Google ou E-mail/Senha) em qualquer dispositivo e busca Firestore assim que auth estiver pronto
+  // Escuta autenticação Firebase (Google ou E-mail/Senha) em qualquer dispositivo e aguarda auth pronto antes de decidir onboarding
   useEffect(() => {
     const unsubscribe = subscribeToFirebaseAuth(async (fbUser) => {
-      if (!fbUser) return;
+      setIsAuthReady(true);
+
+      // Enquanto AuthScreen está conduzindo login/cadastro, evita corrida de estado
+      if (authFlowInProgressRef.current) {
+        return;
+      }
+
       const activeAcc = storageService.getActiveSessionAccount();
+
+      if (!fbUser) {
+        // Caso exista sessão local legada (sem Firebase Auth), hidrata normalmente;
+        // caso contrário, aguarda o usuário autenticar na AuthScreen
+        if (activeAcc && activeAcc.authMode === 'account-credentials') {
+          if (hydratedUidRef.current !== activeAcc.uid) {
+            await hydrateCloudAccount(activeAcc);
+          } else {
+            setResolvedProfileUid(activeAcc.uid);
+            setIsCloudHydrating(false);
+          }
+        } else if (activeAcc) {
+          // Sessão antiga em cache sem autenticação Firebase ativa: limpa para exigir login real
+          storageService.setActiveSessionAccount(null);
+          setCurrentUser(null);
+          setResolvedProfileUid(null);
+          setIsCloudHydrating(false);
+        } else {
+          setIsCloudHydrating(false);
+        }
+        return;
+      }
+
       const fbEmailClean = (fbUser.email || '').trim().toLowerCase();
       const activeEmailClean = (activeAcc?.email || '').trim().toLowerCase();
 
@@ -372,86 +591,117 @@ export default function App() {
         activeAcc.uid.startsWith('usr_') &&
         activeEmailClean !== fbEmailClean
       ) {
+        if (hydratedUidRef.current !== activeAcc.uid) {
+          await hydrateCloudAccount(activeAcc);
+        }
         return;
       }
 
       if (!activeAcc || activeAcc.uid === fbUser.uid || activeEmailClean === fbEmailClean) {
         const isGoogle = fbUser.providerData.some((p) => p.providerId === 'google.com');
+        const savedMeta = storageService
+          .listRegisteredAccounts()
+          .find(
+            (a) =>
+              a.uid === fbUser.uid ||
+              (fbEmailClean && a.email.trim().toLowerCase() === fbEmailClean)
+          );
         const fbAcc: UserAccount = {
           uid: fbUser.uid,
-          name: fbUser.displayName || activeAcc?.name || '',
-          email: fbUser.email || activeAcc?.email || '',
+          name: activeAcc?.name || savedMeta?.name || fbUser.displayName || '',
+          email: fbUser.email || activeAcc?.email || savedMeta?.email || '',
           photoURL: fbUser.photoURL || undefined,
           authMode: isGoogle ? 'firebase-google' : 'firebase-email',
           emailVerified: true,
-          hospitalName: activeAcc?.hospitalName || '',
-          sectorName: activeAcc?.sectorName || '',
-          role: activeAcc?.role || '',
-          units: activeAcc?.units || [],
-          createdAt: activeAcc?.createdAt || new Date().toISOString(),
+          hospitalName: activeAcc?.hospitalName || savedMeta?.hospitalName || '',
+          sectorName: activeAcc?.sectorName || savedMeta?.sectorName || '',
+          role: activeAcc?.role || savedMeta?.role || '',
+          units:
+            activeAcc?.units && activeAcc.units.length > 0
+              ? activeAcc.units
+              : savedMeta?.units || [],
+          createdAt: activeAcc?.createdAt || savedMeta?.createdAt || new Date().toISOString(),
         };
+
+        // Migra cache local de conta antiga (usr_...) para o UID Firebase sem apagar nada
         if (activeAcc && activeAcc.uid !== fbUser.uid && activeAcc.uid.startsWith('usr_')) {
-          const oldState = storageService.loadStateForUser(activeAcc);
-          storageService.saveStateForUser(fbUser.uid, oldState);
-          storageService.removeLocalAccountRecord(activeAcc.uid);
+          const oldState = storageService.peekLocalStateForUser(activeAcc.uid);
+          if (oldState && !storageService.peekLocalStateForUser(fbUser.uid)) {
+            storageService.saveStateForUser(fbUser.uid, oldState);
+          }
         }
+
         storageService.saveRegisteredAccountMetadata(fbAcc);
         storageService.setActiveSessionAccount(fbAcc);
-        setCurrentUser(fbAcc);
 
         if (hydratedFirestoreUidRef.current !== fbUser.uid) {
+          setIsCloudHydrating(true);
+          setCurrentUser(fbAcc);
           await hydrateCloudAccount(fbAcc);
+        } else {
+          setCurrentUser(fbAcc);
+          setResolvedProfileUid(fbUser.uid);
+          setIsCloudHydrating(false);
         }
       }
     });
     return () => unsubscribe();
   }, []);
 
-  // Salva automaticamente no cache offline do usuário e envia para a nuvem somente após alterações reais do usuário
+  // Salva automaticamente no cache local de apoio e sincroniza com a nuvem após alterações reais do usuário
   useEffect(() => {
     if (!currentUser) return;
-    storageService.saveStateForUser(currentUser.uid, state);
-    const updatedAccMeta: UserAccount = {
-      ...currentUser,
-      emailVerified: true,
-      name: state.manager.name || currentUser.name,
-      hospitalName: state.manager.hospitalName || currentUser.hospitalName,
-      sectorName: state.manager.sectorName || currentUser.sectorName,
-      role: state.manager.role || currentUser.role,
-      units: state.units.length > 0 ? state.units : currentUser.units,
-    };
-    storageService.saveRegisteredAccountMetadata(updatedAccMeta);
 
-    if (mutationVersionRef.current > syncedVersionRef.current && !isHydratingRef.current) {
-      const targetVersion = mutationVersionRef.current;
-      if (syncTimeoutRef.current) {
-        window.clearTimeout(syncTimeoutRef.current);
+    const hasRealDataToCache =
+      state.manager.onboardingCompleted ||
+      state.employees.length > 0 ||
+      hasCompletedManagerProfile(state.manager, state.units);
+
+    if (hasRealDataToCache && (!isHydratingRef.current || resolvedProfileUid === currentUser.uid)) {
+      storageService.saveStateForUser(currentUser.uid, state);
+      const updatedAccMeta: UserAccount = {
+        ...currentUser,
+        emailVerified: true,
+        name: state.manager.name || currentUser.name,
+        hospitalName: state.manager.hospitalName || currentUser.hospitalName,
+        sectorName: state.manager.sectorName || currentUser.sectorName,
+        role: state.manager.role || currentUser.role,
+        units: state.units.length > 0 ? state.units : currentUser.units,
+      };
+      storageService.saveRegisteredAccountMetadata(updatedAccMeta);
+      storageService.setActiveSessionAccount(updatedAccMeta);
+
+      if (mutationVersionRef.current > syncedVersionRef.current && !isHydratingRef.current) {
+        const targetVersion = mutationVersionRef.current;
+        if (syncTimeoutRef.current) {
+          window.clearTimeout(syncTimeoutRef.current);
+        }
+        setCloudSyncStatus('syncing');
+        isPushingRef.current = true;
+        syncTimeoutRef.current = window.setTimeout(() => {
+          syncTimeoutRef.current = null;
+          const stampedState: EscalaProState = {
+            ...state,
+            lastUpdated: state.lastUpdated || new Date().toISOString(),
+          };
+          syncWorkspaceToFirestore(currentUser.uid, stampedState, currentUser.email, updatedAccMeta)
+            .then((ok) => {
+              if (ok) {
+                syncedVersionRef.current = Math.max(syncedVersionRef.current, targetVersion);
+              }
+              setCloudSyncStatus(ok ? 'synced' : 'idle');
+            })
+            .catch((err) => {
+              console.error('Erro ao sincronizar estado com a nuvem:', err);
+              setCloudSyncStatus('idle');
+            })
+            .finally(() => {
+              isPushingRef.current = false;
+            });
+        }, 250);
       }
-      setCloudSyncStatus('syncing');
-      isPushingRef.current = true;
-      syncTimeoutRef.current = window.setTimeout(() => {
-        syncTimeoutRef.current = null;
-        const stampedState: EscalaProState = {
-          ...state,
-          lastUpdated: state.lastUpdated || new Date().toISOString(),
-        };
-        syncWorkspaceToFirestore(currentUser.uid, stampedState, currentUser.email, updatedAccMeta)
-          .then((ok) => {
-            if (ok) {
-              syncedVersionRef.current = Math.max(syncedVersionRef.current, targetVersion);
-            }
-            setCloudSyncStatus(ok ? 'synced' : 'idle');
-          })
-          .catch((err) => {
-            console.error('Erro ao sincronizar estado com a nuvem:', err);
-            setCloudSyncStatus('idle');
-          })
-          .finally(() => {
-            isPushingRef.current = false;
-          });
-      }, 250);
     }
-  }, [state, currentUser]);
+  }, [state, currentUser, resolvedProfileUid]);
 
   // Garante envio imediato ao Firestore caso o usuário feche ou troque de aba logo após alterar saldo/escala
   useEffect(() => {
@@ -531,7 +781,11 @@ export default function App() {
   const handleUserAuthenticated = async (account: UserAccount, startWithDemo = false) => {
     hydratedUidRef.current = null;
     hydratedFirestoreUidRef.current = null;
+    setIsAuthReady(true);
+    setResolvedProfileUid(null);
+    setIsCloudHydrating(true);
     setCurrentUser(account);
+
     if (startWithDemo) {
       const demo = createDemoEscalaProState();
       const customizedDemo: EscalaProState = {
@@ -548,6 +802,14 @@ export default function App() {
       mutationVersionRef.current += 1;
       storageService.saveStateForUser(account.uid, customizedDemo);
       setState(customizedDemo);
+      setResolvedProfileUid(account.uid);
+      setIsCloudHydrating(false);
+      await saveUserProfileToFirestore(
+        account.uid,
+        customizedDemo.manager,
+        customizedDemo.units,
+        account.email
+      ).catch(() => {});
       return;
     }
 
@@ -577,6 +839,8 @@ export default function App() {
     hydratedUidRef.current = null;
     hydratedFirestoreUidRef.current = null;
     isHydratingRef.current = false;
+    setResolvedProfileUid(null);
+    setIsCloudHydrating(false);
     storageService.setActiveSessionAccount(null);
     setCurrentUser(null);
     setCloudSyncStatus('idle');
@@ -595,6 +859,8 @@ export default function App() {
     hydratedUidRef.current = null;
     hydratedFirestoreUidRef.current = null;
     isHydratingRef.current = false;
+    setResolvedProfileUid(null);
+    setIsCloudHydrating(false);
 
     await deleteUserAccountFromCloud(uidToDelete, emailToDelete);
     const blankState = storageService.deleteUserAccountCompletely(uidToDelete, emailToDelete);
@@ -603,17 +869,70 @@ export default function App() {
     setCloudSyncStatus('idle');
   };
 
-  // Conclusão do Onboarding
+  // Conclusão do Onboarding: grava imediatamente o perfil na nuvem (/users/{uid} + /workspaces/{uid}) e mantém cache local de apoio
   const handleCompleteOnboarding = (manager: ManagerProfile, units: HospitalUnit[]) => {
-    commitUserMutation((prev) => ({
-      ...prev,
-      manager: {
-        ...manager,
-        onboardingCompleted: true,
-      },
+    const nowIso = new Date().toISOString();
+    const completedManager: ManagerProfile = {
+      ...manager,
+      onboardingCompleted: true,
+    };
+
+    const nextState = deduplicateEscalaProState({
+      ...latestStateRef.current,
+      manager: completedManager,
       units,
-      lastUpdated: new Date().toISOString(),
-    }));
+      lastUpdated: nowIso,
+    });
+
+    commitUserMutation(() => nextState);
+    const targetVersion = mutationVersionRef.current;
+
+    if (currentUser) {
+      if (syncTimeoutRef.current) {
+        window.clearTimeout(syncTimeoutRef.current);
+        syncTimeoutRef.current = null;
+      }
+      const updatedAccount: UserAccount = {
+        ...currentUser,
+        emailVerified: true,
+        name: completedManager.name || currentUser.name,
+        hospitalName: completedManager.hospitalName || currentUser.hospitalName,
+        sectorName: completedManager.sectorName || currentUser.sectorName,
+        role: completedManager.role || currentUser.role,
+        units: nextState.units,
+      };
+      storageService.saveStateForUser(updatedAccount.uid, nextState);
+      storageService.saveRegisteredAccountMetadata(updatedAccount);
+      storageService.setActiveSessionAccount(updatedAccount);
+      setCurrentUser(updatedAccount);
+      setResolvedProfileUid(updatedAccount.uid);
+
+      setCloudSyncStatus('syncing');
+      Promise.all([
+        saveUserProfileToFirestore(
+          updatedAccount.uid,
+          completedManager,
+          nextState.units,
+          updatedAccount.email
+        ),
+        syncWorkspaceToFirestore(
+          updatedAccount.uid,
+          nextState,
+          updatedAccount.email,
+          updatedAccount
+        ),
+      ])
+        .then(([profileOk, wsOk]) => {
+          if (profileOk || wsOk) {
+            syncedVersionRef.current = Math.max(syncedVersionRef.current, targetVersion);
+          }
+          setCloudSyncStatus(profileOk || wsOk ? 'synced' : 'idle');
+        })
+        .catch((err) => {
+          console.error('Erro ao salvar perfil inicial na nuvem:', err);
+          setCloudSyncStatus('idle');
+        });
+    }
   };
 
   // Carrega dados hospitalares de demonstração
@@ -1656,55 +1975,115 @@ export default function App() {
     });
   };
 
-  const handleUpdateManagerAndUnits = (
+  const handleUpdateManagerAndUnits = async (
     manager: ManagerProfile,
     units: HospitalUnit[]
-  ) => {
+  ): Promise<boolean> => {
     if (!accessContext.canManageSettings) {
       verifyBackendPermission('MANAGE_SETTINGS');
       notifyPermissionDenied(
         'Apenas o perfil ADMINISTRADOR pode alterar os setores globais e configurações da instituição.'
       );
-      return;
+      return false;
     }
     verifyBackendPermission('MANAGE_SETTINGS');
-    commitUserMutation((prev) => {
-      const ctx = getEffectiveAccessContext(prev, currentUser);
-      const validIds = new Set(units.map((u) => u.id));
-      const fallbackUnitId = units[0]?.id || 'unit-default-1';
 
-      // Se uma unidade/setor foi removida, realoca seus colaboradores para uma unidade de mesmo nome ou para a primeira unidade restante
-      const remappedEmployees = prev.employees.map((emp) => {
-        if (validIds.has(emp.unitId)) return emp;
-        const oldUnit = prev.units.find((u) => u.id === emp.unitId);
-        const sameNameUnit = oldUnit
-          ? units.find(
-              (u) =>
-                u.name.trim().toLowerCase() === oldUnit.name.trim().toLowerCase()
-            )
-          : undefined;
-        return {
-          ...emp,
-          unitId: sameNameUnit?.id || fallbackUnitId,
-        };
-      });
+    const prev = latestStateRef.current;
+    const ctx = getEffectiveAccessContext(prev, currentUser);
+    const validIds = new Set(units.map((u) => u.id));
+    const fallbackUnitId = units[0]?.id || 'unit-default-1';
 
-      const nextLogs = appendAuditLog(prev.auditLogs, {
-        responsibleName: ctx.actorName,
-        responsibleRole: ctx.role,
-        actionType: 'CONFIGURACAO',
-        details: `Atualização institucional: ${manager.hospitalName} (${units.length} unidades ativas).`,
-      });
-
-      return deduplicateEscalaProState({
-        ...prev,
-        manager,
-        units,
-        employees: remappedEmployees,
-        auditLogs: nextLogs,
-        lastUpdated: new Date().toISOString(),
-      });
+    // Se uma unidade/setor foi removida, realoca seus colaboradores para uma unidade de mesmo nome ou para a primeira unidade restante
+    const remappedEmployees = prev.employees.map((emp) => {
+      if (validIds.has(emp.unitId)) return emp;
+      const oldUnit = prev.units.find((u) => u.id === emp.unitId);
+      const sameNameUnit = oldUnit
+        ? units.find(
+            (u) =>
+              u.name.trim().toLowerCase() === oldUnit.name.trim().toLowerCase()
+          )
+        : undefined;
+      return {
+        ...emp,
+        unitId: sameNameUnit?.id || fallbackUnitId,
+      };
     });
+
+    const nextLogs = appendAuditLog(prev.auditLogs, {
+      responsibleName: ctx.actorName,
+      responsibleRole: ctx.role,
+      actionType: 'CONFIGURACAO',
+      details: `Atualização institucional: ${manager.hospitalName} (${units.length} unidades ativas).`,
+    });
+
+    const nextManager: ManagerProfile = {
+      ...manager,
+      onboardingCompleted: true,
+    };
+
+    const nextState = deduplicateEscalaProState({
+      ...prev,
+      manager: nextManager,
+      units,
+      employees: remappedEmployees,
+      auditLogs: nextLogs,
+      lastUpdated: new Date().toISOString(),
+    });
+
+    commitUserMutation(() => nextState);
+    const targetVersion = mutationVersionRef.current;
+
+    if (!currentUser) {
+      return false;
+    }
+
+    if (syncTimeoutRef.current) {
+      window.clearTimeout(syncTimeoutRef.current);
+      syncTimeoutRef.current = null;
+    }
+
+    const updatedAccount: UserAccount = {
+      ...currentUser,
+      emailVerified: true,
+      name: nextManager.name || currentUser.name,
+      hospitalName: nextManager.hospitalName || currentUser.hospitalName,
+      sectorName: nextManager.sectorName || currentUser.sectorName,
+      role: nextManager.role || currentUser.role,
+      units: nextState.units,
+    };
+
+    storageService.saveStateForUser(updatedAccount.uid, nextState);
+    storageService.saveRegisteredAccountMetadata(updatedAccount);
+    storageService.setActiveSessionAccount(updatedAccount);
+    setCurrentUser(updatedAccount);
+
+    setCloudSyncStatus('syncing');
+    try {
+      const [profileSaved, workspaceSaved] = await Promise.all([
+        saveUserProfileToFirestore(
+          updatedAccount.uid,
+          nextManager,
+          nextState.units,
+          updatedAccount.email
+        ),
+        syncWorkspaceToFirestore(
+          updatedAccount.uid,
+          nextState,
+          updatedAccount.email,
+          updatedAccount
+        ),
+      ]);
+      const ok = Boolean(profileSaved || workspaceSaved);
+      if (ok) {
+        syncedVersionRef.current = Math.max(syncedVersionRef.current, targetVersion);
+      }
+      setCloudSyncStatus(ok ? 'synced' : 'idle');
+      return ok;
+    } catch (err) {
+      console.error('Erro ao salvar alterações de perfil na nuvem:', err);
+      setCloudSyncStatus('idle');
+      return false;
+    }
   };
 
   const handleUpdatePushConfig = (pushConfig: PushNotificationConfig) => {
@@ -1719,11 +2098,41 @@ export default function App() {
     return <SplashScreen onComplete={() => setShowSplash(false)} />;
   }
 
-  if (!currentUser) {
-    return <AuthScreen onAuthenticated={handleUserAuthenticated} />;
+  // Aguarda inicialização do Firebase Auth antes de decidir entre AuthScreen, Onboarding ou App
+  if (!isAuthReady && !currentUser) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] text-slate-900 flex flex-col items-center justify-center p-6 text-center">
+        <div className="bg-white border border-slate-200 shadow-sm rounded-3xl p-7 max-w-sm w-full flex flex-col items-center">
+          <Logo size={52} />
+          <p className="mt-4 text-sm font-bold text-slate-900 tracking-tight">
+            Verificando sua conta...
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Conectando com segurança à nuvem
+          </p>
+        </div>
+      </div>
+    );
   }
 
-  if (isCloudHydrating && !state.manager.onboardingCompleted) {
+  if (!currentUser) {
+    return (
+      <AuthScreen
+        onAuthenticated={handleUserAuthenticated}
+        onAuthFlowChange={(inProgress) => {
+          authFlowInProgressRef.current = inProgress;
+        }}
+      />
+    );
+  }
+
+  // Nunca exibe o Onboarding antes do Firebase Auth estar pronto e do perfil na nuvem ter sido consultado para este UID
+  const isWaitingCloudProfile =
+    !isAuthReady ||
+    isCloudHydrating ||
+    resolvedProfileUid !== currentUser.uid;
+
+  if (isWaitingCloudProfile && !state.manager.onboardingCompleted) {
     return (
       <div className="min-h-screen bg-[#f8fafc] text-slate-900 flex flex-col items-center justify-center p-6 text-center">
         <div className="bg-white border border-slate-200 shadow-sm rounded-3xl p-7 max-w-sm w-full flex flex-col items-center">
@@ -1732,7 +2141,7 @@ export default function App() {
             Sincronizando sua conta...
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Carregando suas unidades, colaboradores e escalas
+            Carregando seu perfil, unidades, colaboradores e escalas da nuvem
           </p>
         </div>
       </div>
