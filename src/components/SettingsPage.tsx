@@ -314,7 +314,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           onClick={() => setActiveSettingsTab('PERFIL')}
           className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
             activeSettingsTab === 'PERFIL'
-              ? 'bg-[#0d9488] text-white shadow-xs'
+              ? 'bg-[#0C3A3E] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
@@ -327,7 +327,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           onClick={() => setActiveSettingsTab('NOTIFICACOES')}
           className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
             activeSettingsTab === 'NOTIFICACOES'
-              ? 'bg-[#0d9488] text-white shadow-xs'
+              ? 'bg-[#0C3A3E] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
@@ -340,7 +340,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           onClick={() => setActiveSettingsTab('SOBRE')}
           className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
             activeSettingsTab === 'SOBRE'
-              ? 'bg-[#0d9488] text-white shadow-xs'
+              ? 'bg-[#0C3A3E] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
@@ -354,22 +354,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="space-y-6">
           {/* CONTA DO USUÁRIO LOGADO */}
           {currentUser && (
-            <section className="bg-slate-900 text-white rounded-2xl border border-slate-800 p-5 space-y-4 shadow-xs">
+            <section className="bg-white text-[#1C1917] rounded-[10px] border border-[#E7E2D9] p-5 space-y-4 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5">
-                  <div className="w-11 h-11 rounded-2xl bg-[#0d9488] text-white flex items-center justify-center font-bold text-sm shrink-0">
+                  <div className="w-11 h-11 rounded-full bg-[#0C3A3E] text-white flex items-center justify-center font-display font-semibold text-sm shrink-0">
                     {(currentUser.name || 'U').slice(0, 2).toUpperCase()}
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h2 className="text-sm md:text-base font-bold text-white">
+                      <h2 className="text-sm md:text-base font-display font-semibold text-[#1C1917]">
                         {currentUser.name}
                       </h2>
-                      <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded bg-[#EAF4F3] text-[#0C3A3E] border border-[#E7E2D9] text-[10px] font-bold">
                         Sincronizado na Nuvem
                       </span>
                     </div>
-                    <p className="text-xs text-slate-400">{currentUser.email}</p>
+                    <p className="text-xs text-[#57534E]">{currentUser.email}</p>
                   </div>
                 </div>
 
@@ -378,7 +378,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     <button
                       type="button"
                       onClick={onLogout}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-[#F7F5F0] text-[#1C1917] border border-[#E7E2D9] text-xs font-bold transition-colors cursor-pointer"
                     >
                       <LogOut className="w-4 h-4" />
                       <span>Trocar de Conta / Sair</span>
@@ -389,7 +389,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmingDeleteAccount((prev) => !prev)}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-950/70 hover:bg-red-900 text-red-200 border border-red-800/80 text-xs font-bold transition-colors cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-[#FEF2F2] text-[#B91C1C] border border-[#E7E2D9] text-xs font-bold transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                       <span>Apagar Minha Conta</span>
@@ -399,12 +399,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
 
               {confirmingDeleteAccount && onDeleteAccount && (
-                <div className="p-4 rounded-xl bg-red-950/60 border border-red-800/80 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="p-4 rounded-xl bg-[#FEF2F2] border border-[#FECACA] flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
-                    <h3 className="text-xs md:text-sm font-bold text-red-200">
+                    <h3 className="text-xs md:text-sm font-bold text-[#B91C1C]">
                       Tem certeza que deseja apagar sua conta ({currentUser.email})?
                     </h3>
-                    <p className="text-xs text-red-300/90 mt-0.5">
+                    <p className="text-xs text-[#57534E] mt-0.5">
                       Todos os setores, colaboradores e escalas vinculados a esta conta serão
                       apagados na nuvem e neste aparelho, permitindo que você se cadastre novamente
                       do zero.
@@ -416,7 +416,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       type="button"
                       disabled={isDeletingAccount}
                       onClick={() => setConfirmingDeleteAccount(false)}
-                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                      className="px-3.5 py-2 rounded-lg bg-white hover:bg-[#F7F5F0] text-[#1C1917] border border-[#E7E2D9] text-xs font-bold cursor-pointer"
                     >
                       Cancelar
                     </button>
@@ -431,7 +431,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                           setIsDeletingAccount(false);
                         }
                       }}
-                      className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                      className="px-4 py-2 rounded-lg bg-[#B91C1C] hover:opacity-90 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                     >
                       {isDeletingAccount ? 'Apagando Conta...' : 'Sim, Apagar Conta'}
                     </button>
@@ -446,13 +446,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <section className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 md:p-6 space-y-5">
               <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
                 <UserCheck className="w-5 h-5 text-teal-600" />
-                <h2 className="text-lg font-extrabold text-slate-900">
+                <h2 className="font-display text-[15px] font-semibold text-[#1C1917]">
                   Perfil do Gestor e Identificação do Hospital
                 </h2>
               </div>
 
               <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200">
-                <div className="w-16 h-16 rounded-full bg-slate-900 text-white flex items-center justify-center overflow-hidden border-2 border-teal-500 shrink-0">
+                <div className="w-16 h-16 rounded-full bg-[#0C3A3E] text-white flex items-center justify-center overflow-hidden border-2 border-[#147A7C] shrink-0">
                   {avatarBase64 ? (
                     <img
                       src={avatarBase64}
@@ -550,7 +550,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div className="pt-4 border-t border-slate-100 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <h3 className="font-display text-sm font-semibold text-[#1C1917] flex items-center gap-2">
                       <Building2 className="w-4 h-4 text-teal-600" />
                       <span>Setores / Unidades e Cobertura Mínima</span>
                     </h3>
@@ -582,7 +582,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     <button
                       type="button"
                       onClick={handleAddUnit}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-bold cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Adicionar Setor</span>
@@ -712,7 +712,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 <button
                   type="submit"
                   disabled={isSavingProfile}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0d9488] hover:bg-teal-700 disabled:opacity-60 text-white text-sm font-bold transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] disabled:opacity-60 text-white text-sm font-bold transition-colors shadow-xs cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{isSavingProfile ? 'Salvando na nuvem...' : 'Salvar Perfil e Setores'}</span>
@@ -783,21 +783,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       }
                       className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                         isCurrent
-                          ? 'bg-[#0f172a] text-white border-slate-900 shadow-xs'
+                          ? 'bg-[#0C3A3E] text-white border-[#0C3A3E] shadow-xs'
                           : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold">{item.title}</span>
                         {isCurrent && (
-                          <span className="px-2 py-0.5 rounded bg-[#0d9488] text-white text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded bg-[#147A7C] text-white text-[10px] font-bold">
                             ATIVO
                           </span>
                         )}
                       </div>
                       <p
                         className={`text-xs mt-1.5 leading-relaxed ${
-                          isCurrent ? 'text-slate-300' : 'text-slate-600'
+                          isCurrent ? 'text-white/70' : 'text-slate-600'
                         }`}
                       >
                         {item.desc}
@@ -816,11 +816,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <section className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 md:p-6 space-y-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-[#0d9488] text-white flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-[10px] bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center shrink-0">
                 <Bell className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-lg font-extrabold text-slate-900">
+                <h2 className="font-display text-[15px] font-semibold text-[#1C1917]">
                   Notificações Push e Aplicativo Nativo
                 </h2>
                 <p className="text-xs text-slate-500">
@@ -864,7 +864,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <button
               type="button"
               onClick={handleActivatePush}
-              className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-bold transition-colors cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>Ativar Notificações neste Aparelho</span>
@@ -873,9 +873,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <button
               type="button"
               onClick={() => handleTestLockScreenNotification(0)}
-              className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-bold transition-colors cursor-pointer"
             >
-              <Bell className="w-4 h-4 text-teal-400" />
+              <Bell className="w-4 h-4 text-[#A9CED0]" />
               <span>Testar Notificação Imediata</span>
             </button>
 
@@ -889,23 +889,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </button>
           </div>
 
-          <div className="p-4 rounded-2xl bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="p-4 rounded-[10px] bg-white text-[#1C1917] border border-[#E7E2D9] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <Smartphone className="w-5 h-5 text-teal-400 shrink-0 mt-0.5" />
+              <Smartphone className="w-5 h-5 text-[#0C3A3E] shrink-0 mt-0.5" />
               <div>
-                <h4 className="text-xs font-bold text-white">
+                <h4 className="text-xs font-bold text-[#1C1917]">
                   Instalação como Aplicativo no Dispositivo
                 </h4>
                 {isInstalled ? (
-                  <p className="text-xs text-emerald-400 mt-0.5">
+                  <p className="text-xs text-[#15803D] mt-0.5">
                     O EscalaPro já está instalado e rodando em modo aplicativo!
                   </p>
                 ) : isIOS ? (
-                  <p className="text-xs text-slate-300 mt-0.5">
+                  <p className="text-xs text-[#57534E] mt-0.5">
                     No iPhone / iOS: Toque em Compartilhar no Safari e escolha &quot;Adicionar à Tela de Início&quot;.
                   </p>
                 ) : (
-                  <p className="text-xs text-slate-300 mt-0.5">
+                  <p className="text-xs text-[#57534E] mt-0.5">
                     Instale na tela inicial para acesso rápido e funcionamento mesmo sem sinal de internet.
                   </p>
                 )}
@@ -916,7 +916,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <button
                 type="button"
                 onClick={installApp}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold cursor-pointer shrink-0"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-bold cursor-pointer shrink-0"
               >
                 <Download className="w-4 h-4" />
                 <span>Instalar Aplicativo</span>
@@ -934,7 +934,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <Logo size={54} />
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-extrabold text-slate-900">
+                  <h2 className="font-display text-xl font-bold text-[#1C1917]">
                     Escala<span className="text-teal-600">Pro</span>
                   </h2>
                   <span className="px-2.5 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200 text-xs font-bold">
@@ -950,10 +950,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="w-10 h-10 rounded-xl bg-[#0d9488] text-white flex items-center justify-center">
+              <div className="w-10 h-10 rounded-lg bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center">
                 <Cloud className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="font-display text-sm font-semibold text-[#1C1917]">
                 Sincronização Automática & Modo Offline
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
@@ -964,10 +964,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
 
             <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="w-10 h-10 rounded-xl bg-slate-900 text-teal-400 flex items-center justify-center">
+              <div className="w-10 h-10 rounded-lg bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center">
                 <Users className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="font-display text-sm font-semibold text-[#1C1917]">
                 Gestão Multi-Setor e Direcionamento Rápido
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
@@ -980,7 +980,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center">
                 <CalendarCheck className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="font-display text-sm font-semibold text-[#1C1917]">
                 Cálculo Automático de Retorno e Atestados
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
@@ -993,7 +993,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
                 <FileSpreadsheet className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="font-display text-sm font-semibold text-[#1C1917]">
                 Importação e Exportação Completa
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">

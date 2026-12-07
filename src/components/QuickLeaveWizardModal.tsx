@@ -411,18 +411,18 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 md:p-6 overflow-y-auto no-print">
-      <div className="bg-white rounded-3xl max-w-2xl w-full border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+      <div className="bg-white rounded-[12px] max-w-2xl w-full border border-[#E7E2D9] shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
         {/* Cabeçalho */}
-        <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
+        <div className="bg-white text-[#1C1917] px-6 py-4 flex items-center justify-between shrink-0 border-b border-[#E7E2D9]">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-teal-500/20 border border-teal-400/30 text-teal-300 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-[10px] bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-xs font-bold text-teal-400">
+              <span className="ep-micro">
                 Lançamento Manual Inteligente · Sem exigir arquivo
               </span>
-              <h2 className="text-base md:text-lg font-bold text-white">
+              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
                 Central de Atestados, Horas e Cálculo de Retorno
               </h2>
             </div>
@@ -430,7 +430,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+            className="p-2 rounded-lg text-[#57534E] hover:text-[#1C1917] hover:bg-[#F7F5F0] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -490,7 +490,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-6 py-2.5 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+                className="px-6 py-2.5 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-bold cursor-pointer"
               >
                 Concluir e Ver Painel Atualizado
               </button>
@@ -903,7 +903,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
                       onClick={() => setHoursMode('ABONO_COMPARECIMENTO')}
                       className={`p-2.5 rounded-xl border text-left text-xs font-bold cursor-pointer ${
                         hoursMode === 'ABONO_COMPARECIMENTO'
-                          ? 'bg-slate-900 text-white border-slate-900'
+                          ? 'bg-[#0C3A3E] text-white border-[#0C3A3E]'
                           : 'bg-white text-slate-700 border-slate-300'
                       }`}
                     >
@@ -955,7 +955,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
                         onClick={() => setStartDateIso(todayIso)}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
                           startDateIso === todayIso
-                            ? 'bg-slate-900 text-white border-slate-900'
+                            ? 'bg-[#0C3A3E] text-white border-[#0C3A3E]'
                             : 'bg-white text-slate-600 border-slate-300'
                         }`}
                       >
@@ -966,7 +966,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
                         onClick={() => setStartDateIso(yesterdayIso)}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
                           startDateIso === yesterdayIso
-                            ? 'bg-slate-900 text-white border-slate-900'
+                            ? 'bg-[#0C3A3E] text-white border-[#0C3A3E]'
                             : 'bg-white text-slate-600 border-slate-300'
                         }`}
                       >
@@ -1003,7 +1003,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
                             onClick={() => setDaysCount(dNum)}
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer tabular-nums ${
                               daysCount === dNum
-                                ? 'bg-[#0d9488] text-white border-teal-700'
+                                ? 'bg-[#0C3A3E] text-white border-[#0C3A3E]'
                                 : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                             }`}
                           >
@@ -1017,7 +1017,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
 
                 {/* RESULTADO DO CÁLCULO AUTOMÁTICO EM TEMPO REAL */}
                 {calculation && (
-                  <div className="rounded-2xl bg-white border-2 border-teal-600 p-4 space-y-3 shadow-xs">
+                  <div className="rounded-[10px] bg-white border border-[#147A7C] p-4 space-y-3 shadow-xs">
                     <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                       <span className="text-xs font-bold text-teal-800 flex items-center gap-1.5">
                         <CalendarCheck className="w-4 h-4 text-teal-600" />
@@ -1184,7 +1184,7 @@ export const QuickLeaveWizardModal: React.FC<QuickLeaveWizardModalProps> = ({
 
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold transition-colors cursor-pointer shadow-xs"
               >
                 <Calendar className="w-4 h-4" />
                 <span>Confirmar e Atualizar Escala Inteira</span>

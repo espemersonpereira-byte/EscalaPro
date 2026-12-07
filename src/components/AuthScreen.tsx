@@ -732,31 +732,31 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#0f172a] flex flex-col justify-center items-center px-4 py-8 relative overflow-hidden">
+    <div className="min-h-screen bg-[#F7F5F0] flex flex-col justify-center items-center px-4 py-8 relative overflow-hidden">
       {/* Brilho sutil de fundo */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[560px] h-[560px] rounded-full bg-teal-500/10 blur-3xl"
+        className="hidden"
       />
 
       <div
         className={`w-full ${
-          mode === 'LOGIN' ? 'max-w-md' : 'max-w-xl'
-        } relative z-10 transition-all duration-200`}
+          mode === 'LOGIN' ? 'max-w-4xl' : 'max-w-4xl'
+        } relative z-10 transition-all duration-200 md:grid md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] bg-white border border-[#E7E2D9] rounded-[10px] overflow-hidden`}
       >
         {/* Identidade limpa no topo */}
-        <div className="flex flex-col items-center text-center mb-6">
+        <div className="flex flex-col items-center text-center px-6 pt-8 pb-2 md:items-start md:text-left md:justify-center md:bg-[#0C3A3E] md:text-white md:px-8 md:py-10 md:pb-10">
           <Logo size={52} />
-          <h1 className="text-2xl font-bold tracking-tight text-white mt-3">
-            Escala<span className="text-[#0d9488]">Pro</span>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#1C1917] md:text-white mt-3">
+            Escala<span className="text-[#147A7C] md:text-white">Pro</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-[#57534E] md:text-white/75 mt-1">
             Gestão de Escalas Hospitalares
           </p>
         </div>
 
         {/* Card Central Minimalista */}
-        <div className="bg-white rounded-3xl shadow-2xl border border-slate-200/80 p-6 md:p-8 space-y-5">
+        <div className="bg-white p-6 md:p-8 space-y-5">
           <>
           {/* Seletor Entrar / Criar Conta */}
           <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-2xl">
@@ -769,7 +769,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               }}
               className={`py-2.5 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 mode === 'LOGIN'
-                  ? 'bg-[#0f172a] text-white shadow-xs'
+                  ? 'bg-[#0C3A3E] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -784,7 +784,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               }}
               className={`py-2.5 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 mode === 'REGISTER'
-                  ? 'bg-[#0d9488] text-white shadow-xs'
+                  ? 'bg-[#0C3A3E] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -881,7 +881,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-3 px-5 rounded-xl bg-[#0d9488] hover:bg-teal-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+                  className="w-full py-3 px-5 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
                 >
                   {isSubmitting ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1119,7 +1119,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-3 px-5 rounded-xl bg-[#0d9488] hover:bg-teal-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+                className="w-full py-3 px-5 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
               >
                 {isSubmitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

@@ -192,27 +192,28 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#0f172a] text-slate-900 flex flex-col justify-center items-center p-4 md:p-8">
-      <div className="w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+    <div className="min-h-screen bg-[#F7F5F0] text-slate-900 flex flex-col justify-center items-center p-4 md:p-8">
+      <div className="w-full max-w-3xl bg-white rounded-[10px] border border-[#E7E2D9] overflow-hidden">
         {/* Cabeçalho Institucional */}
-        <div className="bg-slate-900 text-white px-5 py-5 md:px-8 md:py-6 border-b border-slate-800 flex items-center justify-between gap-3">
+        <div className="bg-[#0C3A3E] text-white px-5 py-5 md:px-8 md:py-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             <Logo size={46} />
             <div className="min-w-0">
               <h1 className="text-lg md:text-xl font-bold tracking-tight text-white truncate">
-                Configuração da Sua Conta · Escala<span className="text-[#0d9488]">Pro</span>
+                Configuração da Sua Conta · Escala<span className="text-[#A9CED0]">Pro</span>
               </h1>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-white/70">
                 Defina seus dados e suas unidades · Passo {step} de 2
               </p>
             </div>
           </div>
 
-          {onBackToAuth && (
+          <div className="h-1 bg-[#E7E2D9]"><div className="h-full bg-[#0C3A3E]" style={{ width: step === 1 ? '50%' : '100%' }} /></div>
+    {onBackToAuth && (
             <button
               type="button"
               onClick={onBackToAuth}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-bold transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F7F5F0] text-[#1C1917] border border-[#E7E2D9] text-xs font-bold transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Voltar</span>
@@ -349,7 +350,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 <button
                   type="button"
                   onClick={handleNextStep}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white font-semibold text-sm transition-colors cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] text-white font-semibold text-sm transition-colors cursor-pointer"
                 >
                   <span>Avançar para Setor e Unidades</span>
                   <ChevronRight className="w-4 h-4" />
@@ -516,7 +517,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
 
                 <button
                   type="submit"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white font-semibold text-sm transition-colors cursor-pointer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] text-white font-semibold text-sm transition-colors cursor-pointer"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Salvar Configurações na Minha Conta</span>

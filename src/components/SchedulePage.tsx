@@ -1312,7 +1312,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                 );
                 setTimeout(() => setAutoGenBanner(null), 5000);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Gerar Escala</span>
@@ -1588,7 +1588,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => setIsFilterDrawerOpen(false)}
-                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold cursor-pointer"
               >
                 Aplicar Filtros
               </button>
@@ -1972,7 +1972,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => onUpdateNav({ activePage: 'colaboradores' })}
-                className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                className="px-3.5 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold cursor-pointer"
               >
                 Gerenciar Equipe
               </button>
@@ -1986,7 +1986,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
             <button
               type="button"
               onClick={() => onUpdateNav({ onlyUncoveredDaysInSchedule: false })}
-              className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold cursor-pointer"
             >
               Ver Todos os Dias do Período
             </button>
@@ -2314,25 +2314,25 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
       {/* MODAL DE AÇÃO NA CÉLULA (Alterar Plantão, Permuta ou Hora Extra) */}
       {editingCell && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden">
-            <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+          <div className="bg-white rounded-[12px] max-w-lg w-full border border-[#E7E2D9] shadow-2xl overflow-hidden">
+            <div className="bg-[#0C3A3E] text-white px-6 py-4 flex items-center justify-between">
               <div>
-                <p className="text-xs text-teal-400 font-semibold">
+                <p className="text-xs text-[#A9CED0] font-semibold">
                   Dia {String(editingCell.slot.day).padStart(2, '0')} de{' '}
                   {MONTH_NAMES[editingCell.slot.monthIndex0]} de {editingCell.slot.year} (
                   {editingCell.slot.shortDateLabel})
                 </p>
-                <h3 className="text-base font-bold text-white mt-0.5">
+                <h3 className="font-display text-base font-bold text-white mt-0.5">
                   {editingCell.employee.name}
                 </h3>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-white/70">
                   {editingCell.employee.role} · {getUnitName(editingCell.employee.unitId)}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingCell(null)}
-                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="p-2 rounded-lg bg-white/10 text-white/70 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3066,7 +3066,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold transition-colors cursor-pointer"
                   >
                     Salvar na Escala
                   </button>
@@ -3081,7 +3081,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
       {coverageSlotModal !== null && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
           <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden">
-            <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#0C3A3E] text-white px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Calendar className="w-5 h-5 text-teal-400" />
                 <div>
@@ -3089,7 +3089,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                     Radar de Cobertura — Dia {coverageSlotModal.shortDateLabel}/
                     {coverageSlotModal.year}
                   </h3>
-                  <p className="text-xs text-slate-300 tabular-nums">
+                  <p className="text-xs text-white/70 tabular-nums">
                     Escalados: {dailyCoverageMap[coverageSlotModal.isoDate]?.scheduledCount} ·
                     Mínimo necessário: {dailyCoverageMap[coverageSlotModal.isoDate]?.minRequired}
                   </p>
@@ -3098,7 +3098,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => setCoverageSlotModal(null)}
-                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="p-2 rounded-lg bg-white/10 text-white/70 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3158,7 +3158,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                               { extraHoursDelta: 12 }
                             );
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer shrink-0"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold cursor-pointer shrink-0"
                         >
                           <UserPlus className="w-3.5 h-3.5" />
                           <span>Escalar no Dia</span>
@@ -3176,18 +3176,18 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
       {/* MODAL DE IMPORTAÇÃO DIRETA DE ESCALA (COPIA A ESCALA DO ARQUIVO PARA O APLICATIVO) */}
       {isImportModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 md:p-6 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-6xl w-full border border-slate-200 shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]">
+          <div className="bg-white rounded-[12px] max-w-6xl w-full border border-[#E7E2D9] shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]">
             {/* Cabeçalho do Modal */}
-            <div className="bg-[#0f172a] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
+            <div className="bg-[#0C3A3E] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
+                <div className="w-10 h-10 rounded-lg bg-white/10 border border-white/20 flex items-center justify-center text-[#A9CED0] shrink-0">
                   <FileUp className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm md:text-base font-bold">
+                  <h3 className="font-display text-sm md:text-base font-bold">
                     Importar Escala Pronta para o Aplicativo
                   </h3>
-                  <p className="text-xs text-slate-300">
+                  <p className="text-xs text-white/70">
                     Envie sua planilha Excel, Word, PDF ou Foto da escala e o sistema copiará os plantões e folgas dia a dia para{' '}
                     <strong className="text-teal-300">
                       {MONTH_NAMES[selectedMonth0]} / {MONTH_NAMES[nextYm.monthIndex0]} ({fullCycleRangeLabel})
@@ -3198,7 +3198,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => setIsImportModalOpen(false)}
-                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer shrink-0"
+                className="p-2 rounded-lg bg-white/10 text-white/70 hover:text-white cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3754,7 +3754,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => setIsConflictModalOpen(false)}
-                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="p-2 rounded-lg bg-white/10 text-white/70 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3816,7 +3816,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                           openCellEditor(emp, slot);
                         }
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer shrink-0"
+                      className="px-3.5 py-2 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-bold cursor-pointer shrink-0"
                     >
                       Ajustar Dia {conf.shortDateLabel}
                     </button>
@@ -3859,7 +3859,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               <button
                 type="button"
                 onClick={() => setIsAuditHistoryModalOpen(false)}
-                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="p-2 rounded-lg bg-white/10 text-white/70 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>

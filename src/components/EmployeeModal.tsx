@@ -559,23 +559,23 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 md:p-6 overflow-y-auto no-print">
-      <div className="bg-white rounded-3xl max-w-3xl w-full border border-slate-200 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+      <div className="bg-white rounded-[12px] max-w-3xl w-full border border-[#E7E2D9] shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
         {/* Cabeçalho do Prontuário */}
-        <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
+        <div className="bg-white text-[#1C1917] px-6 py-4 flex items-center justify-between shrink-0 border-b border-[#E7E2D9]">
           <div>
-            <span className="text-xs font-semibold text-teal-400">
+            <span className="ep-micro">
               {isNew
                 ? 'Cadastro de Profissional Hospitalar'
                 : 'Prontuário Individual e Gestão de Ausências'}
             </span>
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="font-display text-lg font-semibold text-[#1C1917]">
               {isNew ? 'Novo Colaborador' : employee.name}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+            className="p-2 rounded-lg text-[#57534E] hover:text-[#1C1917] hover:bg-[#F7F5F0] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -673,12 +673,12 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
               {activeSubModal === 'BH' && (
                 <form
                   onSubmit={handleConfirmBh}
-                  className="mt-3 p-4 rounded-xl bg-white border-2 border-violet-300 space-y-3.5"
+                  className="mt-3 p-4 rounded-[10px] bg-white border border-[#E7E2D9] space-y-3.5"
                 >
                   <div className="flex items-center justify-between">
                     <div>
-                      <h4 className="text-xs font-bold text-violet-900 flex items-center gap-1.5">
-                        <Clock className="w-4 h-4 text-violet-600" />
+                      <h4 className="font-display text-xs font-semibold text-[#0C3A3E] flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-[#0C3A3E]" />
                         <span>
                           Marcar Folga por Banco de Horas (Marca BH na Escala e Desconta do Saldo)
                         </span>
@@ -753,7 +753,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                               onClick={() => setBhDays(dNum)}
                               className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
                                 bhDays === dNum
-                                  ? 'bg-violet-600 text-white border-violet-700'
+                                  ? 'bg-[#0C3A3E] text-white border-[#0C3A3E]'
                                   : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
                               }`}
                             >
@@ -779,8 +779,8 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                         }}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                           bhPeriodMode === 'DIA_TODO'
-                            ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
-                            : 'bg-violet-50/50 text-slate-800 border-violet-200 hover:bg-violet-50'
+                            ? 'bg-[#0C3A3E] text-white border-[#0C3A3E] shadow-xs'
+                            : 'bg-white text-slate-800 border-[#E7E2D9] hover:bg-[#F7F5F0]'
                         }`}
                       >
                         <span className="text-xs font-bold block">
@@ -788,7 +788,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                         </span>
                         <span
                           className={`text-[11px] block mt-0.5 ${
-                            bhPeriodMode === 'DIA_TODO' ? 'text-violet-100' : 'text-slate-500'
+                            bhPeriodMode === 'DIA_TODO' ? 'text-white/70' : 'text-slate-500'
                           }`}
                         >
                           Não veio no dia · Desconta plantão completo
@@ -803,8 +803,8 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                         }}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                           bhPeriodMode === 'MEIO_PERIODO'
-                            ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
-                            : 'bg-violet-50/50 text-slate-800 border-violet-200 hover:bg-violet-50'
+                            ? 'bg-[#0C3A3E] text-white border-[#0C3A3E] shadow-xs'
+                            : 'bg-white text-slate-800 border-[#E7E2D9] hover:bg-[#F7F5F0]'
                         }`}
                       >
                         <span className="text-xs font-bold block">
@@ -812,7 +812,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                         </span>
                         <span
                           className={`text-[11px] block mt-0.5 ${
-                            bhPeriodMode === 'MEIO_PERIODO' ? 'text-violet-100' : 'text-slate-500'
+                            bhPeriodMode === 'MEIO_PERIODO' ? 'text-white/70' : 'text-slate-500'
                           }`}
                         >
                           Manhã ou Tarde · Desconta metade do plantão
@@ -826,14 +826,14 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                         }}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                           bhPeriodMode === 'PERSONALIZADO'
-                            ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
-                            : 'bg-violet-50/50 text-slate-800 border-violet-200 hover:bg-violet-50'
+                            ? 'bg-[#0C3A3E] text-white border-[#0C3A3E] shadow-xs'
+                            : 'bg-white text-slate-800 border-[#E7E2D9] hover:bg-[#F7F5F0]'
                         }`}
                       >
                         <span className="text-xs font-bold block">Horas Personalizadas</span>
                         <span
                           className={`text-[11px] block mt-0.5 ${
-                            bhPeriodMode === 'PERSONALIZADO' ? 'text-violet-100' : 'text-slate-500'
+                            bhPeriodMode === 'PERSONALIZADO' ? 'text-white/70' : 'text-slate-500'
                           }`}
                         >
                           Digite exatamente quantas horas descontar
@@ -851,9 +851,9 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                     const projectedBal =
                       Math.round((hourBankBalance - totalDeduct) * 100) / 100;
                     return (
-                      <div className="p-3.5 rounded-xl bg-violet-50/80 border border-violet-200 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                      <div className="p-3.5 rounded-[10px] bg-[#EAF4F3] border border-[#E7E2D9] grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
                         <div>
-                          <label className="block text-[11px] font-bold text-violet-900 mb-1">
+                          <label className="block text-[11px] font-bold text-[#0C3A3E] mb-1">
                             Horas descontadas por dia
                           </label>
                           <div className="flex items-center gap-1.5">
@@ -867,14 +867,14 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                                 setBhPeriodMode('PERSONALIZADO');
                                 setBhHoursPerDay(Math.max(0.5, Number(e.target.value) || 1));
                               }}
-                              className="w-24 px-3 py-1.5 rounded-lg border border-violet-300 bg-white text-base font-bold text-violet-950 tabular-nums"
+                              className="w-24 px-3 py-1.5 rounded-lg border border-[#E7E2D9] bg-white text-base font-bold text-[#1C1917] tabular-nums"
                             />
-                            <span className="text-xs font-bold text-violet-800">horas/dia</span>
+                            <span className="text-xs font-bold text-[#0C3A3E]">horas/dia</span>
                           </div>
                         </div>
 
                         <div>
-                          <span className="text-[11px] font-bold text-violet-900 block">
+                          <span className="text-[11px] font-bold text-[#0C3A3E] block">
                             Desconto Total no Banco:
                           </span>
                           <span className="text-sm font-extrabold text-rose-600 tabular-nums">
@@ -883,7 +883,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                         </div>
 
                         <div>
-                          <span className="text-[11px] font-bold text-violet-900 block">
+                          <span className="text-[11px] font-bold text-[#0C3A3E] block">
                             Saldo do Colaborador:
                           </span>
                           <div className="flex items-center gap-1.5 text-xs font-bold tabular-nums">
@@ -920,7 +920,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      className="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+                      className="px-4 py-2.5 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-bold cursor-pointer shadow-xs"
                     >
                       Confirmar BH na Escala e Descontar Horas
                     </button>
@@ -1721,7 +1721,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{isNew ? 'Cadastrar na Equipe' : 'Salvar Alterações'}</span>
@@ -1787,8 +1787,8 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                     <span className="text-sm font-extrabold text-slate-900 tabular-nums">{countF}</span>
                   </div>
                   <div className="p-2 rounded-xl bg-white border border-slate-200">
-                    <span className="text-[10px] font-bold text-violet-700 block">Banco (BH)</span>
-                    <span className="text-sm font-extrabold text-violet-900 tabular-nums">{countBH}</span>
+                    <span className="text-[10px] font-bold text-[#147A7C] block">Banco (BH)</span>
+                    <span className="text-sm font-extrabold text-[#0C3A3E] tabular-nums">{countBH}</span>
                   </div>
                   <div className="p-2 rounded-xl bg-white border border-slate-200">
                     <span className="text-[10px] font-bold text-amber-700 block">Atestados (AT)</span>
@@ -2124,10 +2124,10 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 
           {/* Visualizador de Anexo de Atestado Médico */}
           {activeSubModal === 'PREVIEW_ANEXO' && previewRecord?.attachmentBase64 && (
-            <div className="p-4 rounded-2xl bg-slate-900 text-white space-y-3">
+            <div className="p-4 rounded-[10px] bg-white text-[#1C1917] border border-[#E7E2D9] space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-teal-400" />
+                  <FileText className="w-4 h-4 text-[#0C3A3E]" />
                   <span className="text-xs font-bold">
                     Anexo: {previewRecord.attachmentName || 'Documento Digitalizado'}
                   </span>
@@ -2135,7 +2135,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveSubModal('NONE')}
-                  className="text-xs text-slate-300 hover:text-white cursor-pointer"
+                  className="text-xs text-[#57534E] hover:text-[#1C1917] cursor-pointer"
                 >
                   Fechar Visualização
                 </button>

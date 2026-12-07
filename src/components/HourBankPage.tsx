@@ -744,7 +744,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
       {/* CABEÇALHO E EXPORTAÇÃO RÁPIDA */}
       <section className="no-print bg-white rounded-xl border border-slate-200 shadow-xs p-4 md:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-lg bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center shrink-0">
             <Clock className="w-5 h-5" />
           </div>
           <div>
@@ -779,48 +779,48 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
       </section>
 
       {/* CARDS DE RESUMO DO BANCO DE HORAS */}
-      <section className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 flex items-center justify-between">
+      <section className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-white border border-[#E7E2D9] rounded-[10px] overflow-hidden divide-x divide-y lg:divide-y-0 divide-[#E7E2D9]">
+        <div className="bg-white p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs font-medium text-slate-500 block">
+            <span className="ep-micro block">
               Saldos Positivos (Crédito)
             </span>
-            <span className="text-xl font-bold text-teal-700 tabular-nums mt-1 block">
+            <span className="font-mono text-xl font-semibold text-[#147A7C] tabular-nums mt-1 block">
               {formatHourBankBalance(summary.totalPositiveHours)}
             </span>
             <span className="text-xs text-slate-500 tabular-nums">
               {summary.positiveCount} colaborador(es) com crédito
             </span>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-lg bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center">
             <TrendingUp className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 flex items-center justify-between">
+        <div className="bg-white p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs font-medium text-slate-500 block">
+            <span className="ep-micro block">
               Saldos Negativos (Débito)
             </span>
-            <span className="text-xl font-bold text-rose-700 tabular-nums mt-1 block">
+            <span className="font-mono text-xl font-semibold text-[#B91C1C] tabular-nums mt-1 block">
               {formatHourBankBalance(-Math.abs(summary.totalNegativeHours))}
             </span>
             <span className="text-xs text-slate-500 tabular-nums">
               {summary.negativeCount} colaborador(es) devendo horas
             </span>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-lg bg-white border border-[#E7E2D9] text-[#B91C1C] flex items-center justify-center">
             <TrendingDown className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
+        <div className="bg-white p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-slate-500 block">
+            <span className="ep-micro block">
               Balanço Geral da Equipe
             </span>
             <span
-              className={`text-2xl font-extrabold tabular-nums mt-1 block ${
+              className={`font-mono text-2xl font-semibold tabular-nums mt-1 block ${
                 summary.netBalance > 0
                   ? 'text-teal-700'
                   : summary.netBalance < 0
@@ -834,17 +834,17 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
               {activeEmployees.length} colaboradores ativos no total
             </span>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-lg bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center">
             <Users className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between">
+        <div className="bg-white p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs font-semibold text-slate-500 block">
+            <span className="ep-micro block">
               Horários &amp; Declarações
             </span>
-            <span className="text-2xl font-extrabold text-indigo-700 tabular-nums mt-1 block">
+            <span className="font-mono text-2xl font-semibold text-[#0C3A3E] tabular-nums mt-1 block">
               {allTimeTrackingLogs.length}
             </span>
             <span className="text-[11px] text-slate-500">
@@ -857,7 +857,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
               )}
             </span>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-lg bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center">
             <CalendarClock className="w-5 h-5" />
           </div>
         </div>
@@ -867,7 +867,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
       <section className="no-print bg-white rounded-2xl border border-slate-200 p-5 md:p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 flex items-center justify-center shrink-0 mt-0.5">
+            <div className="w-10 h-10 rounded-lg bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center shrink-0 mt-0.5">
               <CalendarClock className="w-5 h-5" />
             </div>
             <div>
@@ -941,7 +941,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                   onClick={() => applyTimeScenarioPreset('FICOU_MAIS_TARDE')}
                   className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     timeScenario === 'FICOU_MAIS_TARDE'
-                      ? 'bg-emerald-900 text-white border-emerald-900 shadow-sm'
+                      ? 'bg-[#15803D] text-white border-[#15803D] shadow-sm'
                       : 'bg-white text-slate-800 border-slate-200 hover:border-emerald-300'
                   }`}
                 >
@@ -964,7 +964,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                   onClick={() => applyTimeScenarioPreset('ENTROU_MAIS_TARDE_DECLARACAO')}
                   className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     timeScenario === 'ENTROU_MAIS_TARDE_DECLARACAO'
-                      ? 'bg-sky-900 text-white border-sky-900 shadow-sm'
+                      ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm'
                       : 'bg-white text-slate-800 border-slate-200 hover:border-sky-300'
                   }`}
                 >
@@ -987,7 +987,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                   onClick={() => applyTimeScenarioPreset('SAIU_MAIS_CEDO_DECLARACAO')}
                   className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     timeScenario === 'SAIU_MAIS_CEDO_DECLARACAO'
-                      ? 'bg-sky-900 text-white border-sky-900 shadow-sm'
+                      ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-sm'
                       : 'bg-white text-slate-800 border-slate-200 hover:border-sky-300'
                   }`}
                 >
@@ -1011,7 +1011,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                   className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     timeScenario === 'ATRASO_DESCONTO_BH' ||
                     timeScenario === 'SAIDA_ANTECIPADA_BH'
-                      ? 'bg-amber-900 text-white border-amber-900 shadow-sm'
+                      ? 'bg-[#B45309] text-white border-[#B45309] shadow-sm'
                       : 'bg-white text-slate-800 border-slate-200 hover:border-amber-300'
                   }`}
                 >
@@ -1035,8 +1035,8 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                   onClick={() => applyTimeScenarioPreset('FOLGA_BH')}
                   className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     timeScenario === 'FOLGA_BH'
-                      ? 'bg-violet-700 text-white border-violet-800 shadow-sm ring-2 ring-violet-300'
-                      : 'bg-violet-50/70 text-violet-950 border-violet-200 hover:border-violet-400'
+                      ? 'bg-[#0C3A3E] text-white border-[#0C3A3E] shadow-sm ring-2 ring-[#A9CED0]'
+                      : 'bg-white text-[#1C1917] border-[#E7E2D9] hover:border-[#147A7C]'
                   }`}
                 >
                   <span className="text-xs font-extrabold block">
@@ -1045,8 +1045,8 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                   <span
                     className={`text-[11px] mt-0.5 block ${
                       timeScenario === 'FOLGA_BH'
-                        ? 'text-violet-100'
-                        : 'text-violet-700'
+                        ? 'text-[#A9CED0]'
+                        : 'text-[#147A7C]'
                     }`}
                   >
                     Dia todo ou Meio período · Marca BH na escala
@@ -1057,10 +1057,10 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
 
             {/* Quando selecionado Banco do Dia / Não Veio (Folga BH) vs Horário Previsto/Realizado */}
             {timeScenario === 'FOLGA_BH' ? (
-              <div className="p-4 rounded-xl bg-white border-2 border-violet-300 space-y-3.5">
+              <div className="p-4 rounded-xl bg-white border-2 border-[#147A7C] space-y-3.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <span className="text-xs font-extrabold text-violet-900 block">
+                    <span className="text-xs font-extrabold text-[#0C3A3E] block">
                       Opções do Banco do Dia (Marca BH em roxo na escala e desconta do saldo)
                     </span>
                     <span className="text-[11px] text-slate-600 block">
@@ -1079,8 +1079,8 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                       }}
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                         bhDayPeriodMode === 'DIA_TODO'
-                          ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
-                          : 'bg-violet-50/60 text-slate-800 border-violet-200 hover:bg-violet-100'
+                          ? 'bg-[#0C3A3E] text-white border-[#0C3A3E] shadow-xs'
+                          : 'bg-white text-[#1C1917] border-[#E7E2D9] hover:border-[#147A7C]'
                       }`}
                     >
                       <span className="text-xs font-bold block">
@@ -1088,7 +1088,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                       </span>
                       <span
                         className={`text-[10px] block mt-0.5 ${
-                          bhDayPeriodMode === 'DIA_TODO' ? 'text-violet-100' : 'text-slate-500'
+                          bhDayPeriodMode === 'DIA_TODO' ? 'text-[#A9CED0]' : 'text-slate-500'
                         }`}
                       >
                         Não veio no plantão inteiro
@@ -1105,8 +1105,8 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                       }}
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                         bhDayPeriodMode === 'MEIO_PERIODO'
-                          ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
-                          : 'bg-violet-50/60 text-slate-800 border-violet-200 hover:bg-violet-100'
+                          ? 'bg-[#0C3A3E] text-white border-[#0C3A3E] shadow-xs'
+                          : 'bg-white text-[#1C1917] border-[#E7E2D9] hover:border-[#147A7C]'
                       }`}
                     >
                       <span className="text-xs font-bold block">
@@ -1114,7 +1114,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                       </span>
                       <span
                         className={`text-[10px] block mt-0.5 ${
-                          bhDayPeriodMode === 'MEIO_PERIODO' ? 'text-violet-100' : 'text-slate-500'
+                          bhDayPeriodMode === 'MEIO_PERIODO' ? 'text-[#A9CED0]' : 'text-slate-500'
                         }`}
                       >
                         Manhã ou Tarde (metade)
@@ -1126,14 +1126,14 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                       onClick={() => setBhDayPeriodMode('PERSONALIZADO')}
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                         bhDayPeriodMode === 'PERSONALIZADO'
-                          ? 'bg-violet-600 text-white border-violet-700 shadow-xs'
-                          : 'bg-violet-50/60 text-slate-800 border-violet-200 hover:bg-violet-100'
+                          ? 'bg-[#0C3A3E] text-white border-[#0C3A3E] shadow-xs'
+                          : 'bg-white text-[#1C1917] border-[#E7E2D9] hover:border-[#147A7C]'
                       }`}
                     >
                       <span className="text-xs font-bold block">Personalizado</span>
                       <span
                         className={`text-[10px] block mt-0.5 ${
-                          bhDayPeriodMode === 'PERSONALIZADO' ? 'text-violet-100' : 'text-slate-500'
+                          bhDayPeriodMode === 'PERSONALIZADO' ? 'text-[#A9CED0]' : 'text-slate-500'
                         }`}
                       >
                         Escolher qtd. de horas
@@ -1142,7 +1142,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                   </div>
 
                   <div className="lg:col-span-2">
-                    <label className="block text-[11px] font-bold text-violet-900 mb-1">
+                    <label className="block text-[11px] font-bold text-[#0C3A3E] mb-1">
                       Horas a descontar
                     </label>
                     <input
@@ -1155,13 +1155,13 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                         setBhDayPeriodMode('PERSONALIZADO');
                         setBhDayCustomHours(Math.max(0.5, Number(e.target.value) || 1));
                       }}
-                      className="w-full px-3 py-2 rounded-lg border-2 border-violet-400 bg-violet-50/30 text-base font-extrabold text-violet-950 tabular-nums"
+                      className="w-full px-3 py-2 rounded-lg border-2 border-[#147A7C] bg-white text-base font-extrabold text-[#1C1917] tabular-nums"
                     />
                   </div>
 
-                  <div className="lg:col-span-4 p-3 rounded-xl bg-violet-950 text-white flex items-center justify-between">
+                  <div className="lg:col-span-4 p-3 rounded-xl bg-[#0C3A3E] text-white flex items-center justify-between">
                     <div>
-                      <span className="text-[10px] uppercase tracking-wider text-violet-300 font-bold block">
+                      <span className="text-[10px] uppercase tracking-wider text-[#A9CED0] font-bold block">
                         Marca BH na Escala
                       </span>
                       <span className="text-xs font-bold text-white block mt-0.5">
@@ -1175,7 +1175,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                         )}
                       </span>
                     </div>
-                    <span className="text-lg font-extrabold tabular-nums px-2.5 py-1 rounded-lg bg-violet-500/30 text-violet-200">
+                    <span className="text-lg font-extrabold tabular-nums px-2.5 py-1 rounded-lg bg-white/10 text-[#A9CED0]">
                       -{formatDecimalHoursPtBr(Math.max(0.5, calculatedFormDiffHours))}
                     </span>
                   </div>
@@ -1337,7 +1337,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveTimeControlRecord}
-                  className="w-full px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs md:text-sm font-semibold shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full px-4 py-2.5 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs md:text-sm font-semibold shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
@@ -1575,7 +1575,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
 
         {candidates.length === 0 ? (
           <label className="flex flex-col items-center justify-center p-7 border-2 border-dashed border-teal-300 hover:border-teal-500 rounded-2xl bg-teal-50/30 hover:bg-teal-50/60 transition-colors cursor-pointer text-center">
-            <div className="w-12 h-12 rounded-2xl bg-[#0d9488] text-white flex items-center justify-center mb-3 shadow-sm">
+            <div className="w-12 h-12 rounded-lg bg-white border border-[#E7E2D9] text-[#0C3A3E] flex items-center justify-center mb-3">
               {isAnalyzingFile ? (
                 <Loader2 className="w-6 h-6 animate-spin" />
               ) : (
@@ -1600,7 +1600,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
           </label>
         ) : (
           <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-slate-900 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="p-4 rounded-[10px] bg-[#0C3A3E] text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-teal-400 block">
                   Arquivo Analisado: {uploadedFileName}
@@ -1619,14 +1619,14 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-xl bg-slate-800 p-1 border border-slate-700">
+                <div className="inline-flex rounded-lg bg-[#F7F5F0] p-1 border border-[#E7E2D9]">
                   <button
                     type="button"
                     onClick={() => setImportMode('REPLACE')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       importMode === 'REPLACE'
-                        ? 'bg-[#0d9488] text-white'
-                        : 'text-slate-300 hover:text-white'
+                        ? 'bg-[#0C3A3E] text-white'
+                        : 'text-[#57534E] hover:text-[#1C1917]'
                     }`}
                   >
                     Substituir Saldo Atual
@@ -1636,8 +1636,8 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                     onClick={() => setImportMode('ADD')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                       importMode === 'ADD'
-                        ? 'bg-[#0d9488] text-white'
-                        : 'text-slate-300 hover:text-white'
+                        ? 'bg-[#0C3A3E] text-white'
+                        : 'text-[#57534E] hover:text-[#1C1917]'
                     }`}
                   >
                     Somar ao Saldo Atual
@@ -1647,7 +1647,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setCandidates([])}
-                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold cursor-pointer"
+                  className="px-3 py-2 rounded-lg bg-white border border-[#E7E2D9] hover:bg-[#F7F5F0] text-[#1C1917] text-xs font-semibold cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -1789,7 +1789,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
               <button
                 type="button"
                 onClick={handleConfirmBatchImport}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs md:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs md:text-sm font-bold shadow-sm transition-colors cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Aplicar Banco de Horas aos Colaboradores</span>
@@ -2049,7 +2049,7 @@ export const HourBankPage: React.FC<HourBankPageProps> = ({
                         <button
                           type="button"
                           onClick={() => handleSaveManualEdit(emp)}
-                          className="w-full px-4 py-2.5 rounded-xl bg-[#0d9488] hover:bg-teal-700 text-white text-xs font-bold cursor-pointer"
+                          className="w-full px-4 py-2.5 rounded-xl bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-bold cursor-pointer"
                         >
                           Salvar
                         </button>

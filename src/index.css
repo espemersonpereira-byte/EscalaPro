@@ -1,17 +1,146 @@
 @import "tailwindcss";
 
+/* EscalaPro — Design System editorial / instrumento de trabalho (redesign 2026-12-06).
+   Paleta: tinta #1C1917, secundário #57534E, terciário #78716C, papel #F7F5F0,
+   superfície #FFFFFF, hairline #E7E2D9, petróleo #0C3A3E / #147A7C, âmbar #B45309.
+   Tipografia: Sora (títulos/números grandes), Inter (texto/dados), IBM Plex Mono (horários/saldos).
+   Proibido: gradientes, roxo, azul-vivo, rosa, sombras coloridas, fundo cinza-azulado. */
+
+@theme {
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Sora', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  /* Tinta / pedra quente (remap de slate, gray, zinc e neutral) */
+  --color-slate-50: #F7F5F0;
+  --color-slate-100: #F0EBE3;
+  --color-slate-200: #E7E2D9;
+  --color-slate-300: #D6CFC2;
+  --color-slate-400: #A8A29A;
+  --color-slate-500: #78716C;
+  --color-slate-600: #57534E;
+  --color-slate-700: #44403C;
+  --color-slate-800: #292524;
+  --color-slate-900: #1C1917;
+  --color-slate-950: #0C0A09;
+  --color-gray-50: #F7F5F0;
+  --color-gray-100: #F0EBE3;
+  --color-gray-200: #E7E2D9;
+  --color-gray-300: #D6CFC2;
+  --color-gray-400: #A8A29A;
+  --color-gray-500: #78716C;
+  --color-gray-600: #57534E;
+  --color-gray-700: #44403C;
+  --color-gray-800: #292524;
+  --color-gray-900: #1C1917;
+  --color-zinc-50: #F7F5F0;
+  --color-zinc-100: #F0EBE3;
+  --color-zinc-200: #E7E2D9;
+  --color-zinc-300: #D6CFC2;
+  --color-zinc-400: #A8A29A;
+  --color-zinc-500: #78716C;
+  --color-zinc-600: #57534E;
+  --color-zinc-700: #44403C;
+  --color-zinc-800: #292524;
+  --color-zinc-900: #1C1917;
+  --color-stone-50: #F7F5F0;
+  --color-stone-100: #F0EBE3;
+  --color-stone-200: #E7E2D9;
+  --color-stone-300: #D6CFC2;
+  --color-stone-400: #A8A29A;
+  --color-stone-500: #78716C;
+  --color-stone-600: #57534E;
+  --color-stone-700: #44403C;
+  --color-stone-800: #292524;
+  --color-stone-900: #1C1917;
+  /* Verde-petróleo (remap de teal, emerald e cyan) */
+  --color-teal-50: #EAF4F3;
+  --color-teal-100: #D3E6E6;
+  --color-teal-200: #A9CED0;
+  --color-teal-300: #6FA9AC;
+  --color-teal-400: #3A8B8E;
+  --color-teal-500: #147A7C;
+  --color-teal-600: #147A7C;
+  --color-teal-700: #0C3A3E;
+  --color-teal-800: #0A2E31;
+  --color-teal-900: #0C3A3E;
+  --color-teal-950: #072124;
+  --color-emerald-50: #EAF4F3;
+  --color-emerald-100: #D3E6E6;
+  --color-emerald-500: #147A7C;
+  --color-emerald-600: #147A7C;
+  --color-emerald-700: #0C3A3E;
+  --color-cyan-50: #EAF4F3;
+  --color-cyan-600: #147A7C;
+  --color-cyan-700: #0C3A3E;
+  /* Status contidos */
+  --color-green-50: #EAF5EC;
+  --color-green-100: #D5EAD9;
+  --color-green-500: #15803D;
+  --color-green-600: #15803D;
+  --color-green-700: #166534;
+  --color-green-800: #14532D;
+  --color-amber-50: #FBF3E4;
+  --color-amber-100: #F7E7C8;
+  --color-amber-200: #EFD9A3;
+  --color-amber-300: #E3B96A;
+  --color-amber-400: #C98A1B;
+  --color-amber-500: #B45309;
+  --color-amber-600: #B45309;
+  --color-amber-700: #92400E;
+  --color-amber-800: #78350F;
+  --color-orange-500: #B45309;
+  --color-orange-600: #B45309;
+  --color-orange-700: #92400E;
+  --color-red-50: #FDF0EF;
+  --color-red-100: #FADBD8;
+  --color-red-500: #B91C1C;
+  --color-red-600: #B91C1C;
+  --color-red-700: #991B1B;
+  --color-red-800: #7F1D1D;
+  --color-rose-50: #FDF0EF;
+  --color-rose-100: #FADBD8;
+  --color-rose-500: #B91C1C;
+  --color-rose-600: #B91C1C;
+  --color-rose-700: #991B1B;
+  --color-blue-50: #EFF4FE;
+  --color-blue-100: #DBE8FD;
+  --color-blue-500: #1D4ED8;
+  --color-blue-600: #1D4ED8;
+  --color-blue-700: #1E40AF;
+  --color-sky-50: #EFF4FE;
+  --color-sky-100: #DBE8FD;
+  --color-sky-600: #1D4ED8;
+  --color-sky-700: #1D4ED8;
+  /* Roxo proibido: remapeado para petróleo/pedra (ex.: noturno, botão Marcar BH) */
+  --color-indigo-50: #EAF4F3;
+  --color-indigo-100: #D3E6E6;
+  --color-indigo-200: #A9CED0;
+  --color-indigo-500: #147A7C;
+  --color-indigo-600: #0C3A3E;
+  --color-indigo-700: #0C3A3E;
+  --color-violet-50: #F7F5F0;
+  --color-violet-100: #F0EBE3;
+  --color-violet-500: #147A7C;
+  --color-violet-600: #0C3A3E;
+  --color-violet-700: #0C3A3E;
+  --color-purple-50: #F7F5F0;
+  --color-purple-100: #F0EBE3;
+  --color-purple-500: #147A7C;
+  --color-purple-600: #0C3A3E;
+  --color-purple-700: #0C3A3E;
+}
+
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
   }
-
   html,
   body,
   #root {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: #F7F5F0;
+    color: #1C1917;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overscroll-behavior-y: none;
@@ -22,7 +151,10 @@
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
   }
-
+  body {
+    font-size: 14px;
+    line-height: 1.5;
+  }
   html,
   body,
   button,
@@ -33,7 +165,16 @@
   [role="button"] {
     touch-action: manipulation;
   }
-
+  /* Títulos, marca e números grandes em Sora */
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    color: #1C1917;
+  }
+  ::selection {
+    background-color: #0C3A3E;
+    color: #FFFFFF;
+  }
   /* Correção crítica para iOS Safari / WebKit: impedir zoom e estouro lateral de inputs de data/hora */
   input,
   select,
@@ -42,101 +183,208 @@
     box-sizing: border-box;
     min-width: 0;
     max-width: 100%;
+    color: #1C1917;
   }
-
+  input::placeholder,
+  textarea::placeholder {
+    color: #A8A29A;
+    opacity: 1;
+  }
   input[type="date"],
   input[type="time"],
   select {
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    box-sizing: border-box;
-    background-color: #ffffff;
+    min-height: 2.75rem;
+    background-color: #FFFFFF;
   }
-
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    opacity: 0.55;
+  }
   input[type="date"]::-webkit-date-and-time-value,
   input[type="time"]::-webkit-date-and-time-value {
     text-align: left;
     min-height: 1.25rem;
   }
+  /* Campos: hairline, raio 8px, foco com anel petróleo de 2px */
+  input[class],
+  select[class],
+  textarea[class] {
+    border-radius: 8px;
+  }
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: #147A7C !important;
+    box-shadow: 0 0 0 2px rgba(20, 122, 124, 0.2);
+  }
+  :focus-visible {
+    outline: 2px solid #147A7C;
+    outline-offset: 2px;
+  }
+  /* Sem gradientes em lugar nenhum (regra de ouro do redesign) */
+  [class*="bg-gradient-to"],
+  [class*="bg-linear-to"],
+  [class*="bg-[linear-gradient"] {
+    background-image: none !important;
+  }
+  /* Cantos do sistema: cartões 10px, campos/botões 8px */
+  .rounded-xl,
+  .rounded-2xl,
+  .rounded-3xl {
+    border-radius: 10px;
+  }
+  .rounded-lg {
+    border-radius: 8px;
+  }
+  /* Sem sombra em cartões: só modais/menus (shadow-lg/xl/2xl) mantêm sombra suave */
+  .shadow-xs,
+  .shadow-sm,
+  .shadow,
+  .shadow-md {
+    box-shadow: none;
+  }
+  /* Números tabulares */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  /* Áreas seguras (notch / barra do iPhone) */
+  .pt-safe {
+    padding-top: max(0.75rem, var(--sat));
+  }
+  .pb-safe {
+    padding-bottom: max(0.75rem, var(--sab));
+  }
+  /* Cabeçalho de tabela: micro-rótulo caixa-alta */
+  th[class] {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #78716C;
+    font-weight: 600;
+  }
+  /* Barra de rolagem discreta, em tons quentes */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #F0EBE3;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #D6CFC2;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #A8A29A;
+  }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+/* Utilitários do design system EscalaPro */
+.ep-micro {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #78716C;
+  font-weight: 600;
+}
+.ep-section-title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #1C1917;
+}
+.ep-card {
+  background: #FFFFFF;
+  border: 1px solid #E7E2D9;
+  border-radius: 10px;
+}
+.ep-btn-primary {
+  background: #0C3A3E;
+  color: #FFFFFF;
+  min-height: 40px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.ep-btn-primary:hover {
+  background: #147A7C;
+}
+.ep-avatar {
+  background: #0C3A3E;
+  color: #FFFFFF;
+  font-family: var(--font-display);
+  font-weight: 600;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ep-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+  flex-shrink: 0;
 }
 
-.font-mono-num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.pt-safe {
-  padding-top: env(safe-area-inset-top, 0px);
-}
-
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-/* Custom scrollbar discreta para a grade de escala */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: #f1f5f9;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
-}
-
-/* Estilos profissionais para impressão A4 Paisagem da Escala Hospitalar */
+/* Impressão oficial A4 paisagem (escalas) — preservada */
 @media print {
   @page {
     size: A4 landscape;
     margin: 8mm;
   }
-
   html,
   body {
-    background: #ffffff !important;
-    color: #0f172a !important;
-    overflow: visible !important;
-    height: auto !important;
+    background: #FFFFFF !important;
   }
-
-  .no-print {
-    display: none !important;
+  body * {
+    visibility: hidden !important;
   }
-
-  .print-only {
-    display: block !important;
+  #print-area,
+  #print-area * {
+    visibility: visible !important;
   }
-
-  .print-container {
+  #print-area {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+  }
+  #print-area .print-compact {
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+  }
+  #print-area .print-compact th,
+  #print-area .print-compact td {
+    padding: 2px 4px !important;
+  }
+  #print-area .print-avoid-break {
+    break-inside: avoid !important;
+  }
+  #print-area .print-full-width {
     width: 100% !important;
     max-width: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    box-shadow: none !important;
-    border: none !important;
   }
-
-  .print-table {
-    width: 100% !important;
+  #print-area .print-header {
+    display: flex !important;
+  }
+  #print-area table {
     border-collapse: collapse !important;
-    font-size: 8.5pt !important;
   }
-
+  #print-area .print-cell {
+    border: 1px solid #E7E2D9 !important;
+  }
+  .print-table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
   .print-table th,
   .print-table td {
     border: 1px solid #94a3b8 !important;

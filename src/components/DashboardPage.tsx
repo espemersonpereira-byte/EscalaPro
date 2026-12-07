@@ -335,7 +335,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate({ activePage: 'configuracoes' })}
-            className="w-11 h-11 rounded-full bg-slate-900 text-white border border-slate-300 flex items-center justify-center font-semibold text-sm overflow-hidden shrink-0 cursor-pointer"
+            className="w-11 h-11 rounded-full bg-[#0C3A3E] text-white border border-[#0C3A3E] flex items-center justify-center font-semibold text-sm overflow-hidden shrink-0 cursor-pointer"
             title="Editar perfil do gestor"
           >
             {state.manager.avatarBase64 ? (
@@ -403,7 +403,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={() => onOpenQuickLeaveWizard(null, 'ATESTADO')}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
             >
               <FileWarning className="w-3.5 h-3.5" />
               <span>+ Lançar Atestado / Horas</span>
@@ -413,7 +413,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       </section>
 
       {/* 4 Cards KPI Sóbrios com Números Tabulares */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <section className="grid grid-cols-2 lg:grid-cols-4 bg-white border border-[#E7E2D9] rounded-[10px] overflow-hidden divide-x divide-y lg:divide-y-0 divide-[#E7E2D9]">
         <button
           type="button"
           onClick={() =>
@@ -424,13 +424,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               highlightAbsencesReport: false,
             })
           }
-          className="text-left bg-white hover:bg-slate-50/80 rounded-xl border border-slate-200 p-4 transition-colors cursor-pointer shadow-xs"
+          className="text-left bg-white hover:bg-[#F7F5F0] p-4 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Equipe Ativa</span>
+            <span className="ep-micro">Equipe Ativa</span>
             <Users className="w-4 h-4 text-slate-400" />
           </div>
-          <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-1.5">
+          <p className="font-display text-2xl font-bold text-[#1C1917] tabular-nums mt-1.5">
             {kpiStats.activeCount}
           </p>
           <p className="text-xs text-teal-700 font-medium mt-1">Ver equipe →</p>
@@ -445,13 +445,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               onlyUncoveredDaysInSchedule: false,
             })
           }
-          className="text-left bg-white hover:bg-slate-50/80 rounded-xl border border-slate-200 p-4 transition-colors cursor-pointer shadow-xs"
+          className="text-left bg-white hover:bg-[#F7F5F0] p-4 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Plantões no Dia</span>
+            <span className="ep-micro">Plantões no Dia</span>
             <UserCheck className="w-4 h-4 text-slate-400" />
           </div>
-          <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-1.5">
+          <p className="font-display text-2xl font-bold text-[#1C1917] tabular-nums mt-1.5">
             {kpiStats.shiftsOnSelectedDate}
           </p>
           <p className="text-xs text-teal-700 font-medium mt-1">Ver escala →</p>
@@ -467,13 +467,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               highlightAbsencesReport: true,
             })
           }
-          className="text-left bg-white hover:bg-slate-50/80 rounded-xl border border-slate-200 p-4 transition-colors cursor-pointer shadow-xs"
+          className="text-left bg-white hover:bg-[#F7F5F0] p-4 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Faltas no Mês</span>
+            <span className="ep-micro">Faltas no Mês</span>
             <UserX className="w-4 h-4 text-slate-400" />
           </div>
-          <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-1.5">
+          <p className="font-display text-2xl font-bold text-[#1C1917] tabular-nums mt-1.5">
             {kpiStats.absencesInMonth}
           </p>
           <p className="text-xs text-slate-500 font-medium mt-1">Ver ocorrências →</p>
@@ -489,13 +489,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               highlightAbsencesReport: false,
             })
           }
-          className="text-left bg-white hover:bg-slate-50/80 rounded-xl border border-slate-200 p-4 transition-colors cursor-pointer shadow-xs"
+          className="text-left bg-white hover:bg-[#F7F5F0] p-4 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Atestados Ativos</span>
+            <span className="ep-micro">Atestados Ativos</span>
             <FileWarning className="w-4 h-4 text-slate-400" />
           </div>
-          <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-1.5">
+          <p className="font-display text-2xl font-bold text-[#1C1917] tabular-nums mt-1.5">
             {kpiStats.activeCertificatesCount}
           </p>
           <p className="text-xs text-slate-500 font-medium mt-1">Ver afastados →</p>
@@ -1180,7 +1180,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                       <button
                         type="submit"
-                        className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium cursor-pointer tabular-nums"
+                        className="px-4 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-medium cursor-pointer tabular-nums"
                       >
                         Salvar para {shortSelectedDate}
                       </button>
