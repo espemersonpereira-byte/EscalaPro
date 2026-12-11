@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AbsenceRecord,
   ACCESS_ROLE_LABELS,
@@ -47,6 +47,8 @@ import {
   History,
   LayoutGrid,
   Loader2,
+  Maximize2,
+  Minimize2,
   Printer,
   Search,
   Sparkles,
@@ -133,6 +135,7 @@ const MONTH_SHORT = [
 ];
 
 const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const WEEKDAY_LETTER = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 
 function inferDefaultShiftHours(emp: Employee): number {
   const match = emp.workHours?.match(/(\d{1,2}):(\d{2})\s*(?:às|a|-)\s*(\d{1,2}):(\d{2})/i);
@@ -220,6 +223,34 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
   const [auditSearchFilter, setAuditSearchFilter] = useState<string>('');
   const [isActionsMenuOpen, setIsActionsMenuOpen] = useState<boolean>(false);
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState<boolean>(false);
+  const [isFullScreenGrid, setIsFullScreenGrid] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isFullScreenGrid) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'Escape' &&
+        !editingCell &&
+        !coverageSlotModal &&
+        !isImportModalOpen &&
+        !isConflictModalOpen &&
+        !isAuditHistoryModalOpen &&
+        !isFilterDrawerOpen
+      ) {
+        setIsFullScreenGrid(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    isFullScreenGrid,
+    editingCell,
+    coverageSlotModal,
+    isImportModalOpen,
+    isConflictModalOpen,
+    isAuditHistoryModalOpen,
+    isFilterDrawerOpen,
+  ]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -1090,7 +1121,13 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
   ];
 
   return (
-    <div className="space-y-5 print-container">
+    <div
+      className={`print-container ${
+        isFullScreenGrid
+          ? 'fixed inset-0 z-40 bg-[#F7F5F0] p-2.5 sm:p-3 flex flex-col gap-2.5 overflow-hidden'
+          : 'space-y-3'
+      }`}
+    >
       {/* Cabeçalho exclusivo para Impressão A4 Paisagem */}
       <div className="hidden print-only mb-4 border-b-2 border-slate-800 pb-3">
         <div className="flex items-center justify-between">
@@ -1111,7 +1148,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
       </div>
 
       {/* Topo Compacto na Aba Escala (Máximo 2 Linhas de Controle) */}
-      <section className="no-print bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 space-y-3 shadow-xs">
+      <section className="no-print shrink-0 bg-white rounded-xl border border-slate-200 p-3 sm:p-3.5 space-y-2.5 shadow-xs">
         {/* Linha 1: Seletor de Período/Ciclo à esquerda + Menu dropdown Ações ▾ + 1 Botão Primário Compacto à direita */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
@@ -1379,6 +1416,35 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                 <span>Grade</span>
               </button>
             </div>
+
+            {mobileScheduleView === 'GRID' && (
+              <button
+                type="button"
+                onClick={() => setIsFullScreenGrid((prev) => !prev)}
+                title={
+                  isFullScreenGrid
+                    ? 'Sair da tela cheia (Esc)'
+                    : 'Expandir escala para a tela inteira'
+                }
+                className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                  isFullScreenGrid
+                    ? 'bg-[#0C3A3E] border-[#0C3A3E] text-white hover:bg-[#147A7C]'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {isFullScreenGrid ? (
+                  <>
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">Sair Tela Cheia</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">Tela Cheia</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1942,11 +2008,11 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
         </section>
       )}
 
-      {/* GRADE COMPLETA (MATRIZ DE ESCALA) COM STICKY HEADERS */}
+      {/* GRADE COMPLETA (MATRIZ DE ESCALA) AJUSTADA À LARGURA TOTAL DA TELA */}
       <section
         className={`bg-white rounded-xl border border-slate-200 overflow-hidden ${
-          mobileScheduleView === 'CARDS' ? 'hidden' : 'block'
-        }`}
+          isFullScreenGrid ? 'flex-1 min-h-0 flex flex-col' : ''
+        } ${mobileScheduleView === 'CARDS' ? 'hidden' : 'block'}`}
       >
         {filteredEmployees.length === 0 ? (
           <div className="p-10 text-center space-y-3">
@@ -1992,14 +2058,36 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
             </button>
           </div>
         ) : (
-          <div className="overflow-auto max-h-[calc(100vh-220px)]">
-            <table className="w-full border-collapse text-left print-table">
+          <div
+            className={
+              isFullScreenGrid
+                ? 'flex-1 min-h-0 overflow-y-auto overflow-x-auto md:overflow-x-hidden'
+                : 'overflow-y-auto overflow-x-auto md:overflow-x-hidden max-h-[calc(100vh-200px)]'
+            }
+          >
+            <table className="w-full min-w-[820px] md:min-w-0 md:table-fixed border-collapse text-left print-table">
+              <colgroup>
+                <col
+                  className={
+                    isExcelCompactMode
+                      ? 'w-[116px] lg:w-[132px] xl:w-[148px] 2xl:w-[176px]'
+                      : 'w-[124px] lg:w-[142px] xl:w-[162px] 2xl:w-[192px]'
+                  }
+                />
+                {visibleSlots.map((slot) => (
+                  <col key={`col-${slot.isoDate}`} />
+                ))}
+                <col className="w-[22px] lg:w-[24px] xl:w-[27px] 2xl:w-[32px]" />
+                <col className="w-[22px] lg:w-[24px] xl:w-[27px] 2xl:w-[32px]" />
+                <col className="w-[22px] lg:w-[24px] xl:w-[27px] 2xl:w-[32px]" />
+                <col className="w-[24px] lg:w-[26px] xl:w-[29px] 2xl:w-[34px]" />
+              </colgroup>
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200">
                   <th
-                    className={`sticky top-0 left-0 z-30 bg-slate-50 px-3 ${
-                      isExcelCompactMode ? 'py-2 min-w-[140px]' : 'py-2.5 min-w-[160px] sm:min-w-[200px]'
-                    } max-w-[230px] text-xs font-semibold text-slate-700 border-b border-r border-slate-200`}
+                    className={`sticky top-0 left-0 z-30 bg-slate-50 px-2 xl:px-2.5 ${
+                      isExcelCompactMode ? 'py-1.5' : 'py-2'
+                    } text-[10px] xl:text-[11px] font-semibold text-slate-700 border-b border-r border-slate-200 truncate`}
                   >
                     Colaborador
                   </th>
@@ -2016,12 +2104,14 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                       slot.fortnightPart === 2 &&
                       idx > 0 &&
                       visibleSlots[idx - 1]?.fortnightPart === 1;
+                    const useCompactWeekday = visibleSlots.length > 16;
 
                     return (
                       <th
                         key={slot.isoDate}
-                        className={`sticky top-0 z-20 px-1 ${
-                          isExcelCompactMode ? 'py-1.5 min-w-[32px]' : 'py-2 min-w-[38px]'
+                        title={`${WEEKDAY_SHORT[dow]}, ${slot.shortDateLabel}`}
+                        className={`sticky top-0 z-20 px-0 tracking-normal ${
+                          isExcelCompactMode ? 'py-1' : 'py-1.5'
                         } text-center border-b border-r border-slate-200 select-none ${
                           isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-700' : ''
                         } ${
@@ -2032,10 +2122,17 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                             : 'bg-slate-50 text-slate-600'
                         }`}
                       >
-                        <div className="text-[10px] font-medium leading-none">
-                          {WEEKDAY_SHORT[dow]}
+                        <div className="text-[9px] font-medium leading-none tracking-normal">
+                          {useCompactWeekday ? (
+                            <>
+                              <span className="2xl:hidden">{WEEKDAY_LETTER[dow]}</span>
+                              <span className="hidden 2xl:inline">{WEEKDAY_SHORT[dow]}</span>
+                            </>
+                          ) : (
+                            WEEKDAY_SHORT[dow]
+                          )}
                         </div>
-                        <div className="text-xs font-semibold tabular-nums leading-tight mt-0.5">
+                        <div className="text-[10px] xl:text-[11px] font-semibold tabular-nums leading-tight mt-0.5 tracking-normal">
                           {String(slot.day).padStart(2, '0')}
                         </div>
                       </th>
@@ -2043,25 +2140,25 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                   })}
                   <th
                     title="Total de Plantões (Diurnos + Noturnos + Permutas)"
-                    className="sticky top-0 z-20 px-1.5 py-2 text-center text-[10px] font-semibold text-slate-700 bg-slate-50 border-b border-l border-slate-200 min-w-[34px]"
+                    className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-slate-700 bg-slate-50 border-b border-l border-slate-200"
                   >
                     PL
                   </th>
                   <th
                     title="Total de Folgas de Escala (F)"
-                    className="sticky top-0 z-20 px-1.5 py-2 text-center text-[10px] font-semibold text-slate-600 bg-slate-50 border-b border-l border-slate-200 min-w-[32px]"
+                    className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-slate-600 bg-slate-50 border-b border-l border-slate-200"
                   >
                     FG
                   </th>
                   <th
                     title="Total de Folgas de Banco de Horas (BH)"
-                    className="sticky top-0 z-20 px-1.5 py-2 text-center text-[10px] font-semibold text-teal-700 bg-slate-50 border-b border-l border-slate-200 min-w-[32px]"
+                    className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-teal-700 bg-slate-50 border-b border-l border-slate-200"
                   >
                     BH
                   </th>
                   <th
                     title="Atestados, Faltas ou Férias no período"
-                    className="sticky top-0 z-20 px-1.5 py-2 text-center text-[10px] font-semibold text-rose-700 bg-slate-50 border-b border-l border-slate-200 min-w-[34px]"
+                    className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-rose-700 bg-slate-50 border-b border-l border-slate-200"
                   >
                     AUS
                   </th>
@@ -2091,23 +2188,26 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                     >
                       {/* Coluna fixa à esquerda com nome clicável */}
                       <td
-                        className={`sticky left-0 z-10 bg-white group-hover/row:bg-slate-50 px-3 ${
-                          isExcelCompactMode ? 'py-1.5' : 'py-2'
-                        } border-r border-slate-200 min-w-[140px]`}
+                        className={`sticky left-0 z-10 bg-white group-hover/row:bg-slate-50 px-2 xl:px-2.5 ${
+                          isExcelCompactMode ? 'py-1' : 'py-1.5'
+                        } border-r border-slate-200 overflow-hidden`}
                       >
                         <button
                           type="button"
                           onClick={() => onOpenEmployeeModal(emp.id)}
-                          className="text-left group cursor-pointer block w-full"
+                          title={`${emp.name} · ${emp.role} · ${unitName}${
+                            emp.workHours ? ` · ${emp.workHours}` : ''
+                          }`}
+                          className="text-left group cursor-pointer block w-full min-w-0 overflow-hidden"
                         >
-                          <p className="text-xs font-semibold text-slate-900 group-hover:text-teal-700 truncate leading-tight">
+                          <p className="text-[11px] xl:text-xs font-semibold text-slate-900 group-hover:text-teal-700 truncate leading-tight">
                             {emp.name}
                           </p>
-                          <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
+                          <p className="text-[10px] text-slate-500 truncate leading-tight mt-0.5">
                             {emp.role} · {unitName}
                           </p>
                           {!isExcelCompactMode && (
-                            <p className="text-[10px] text-slate-400 truncate leading-tight mt-0.5 tabular-nums">
+                            <p className="hidden xl:block text-[9px] text-slate-400 truncate leading-tight mt-0.5 tabular-nums">
                               {emp.workHours}
                             </p>
                           )}
@@ -2135,7 +2235,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                           <td
                             key={slot.isoDate}
                             className={`${
-                              isExcelCompactMode ? 'p-0.5' : 'p-1'
+                              isExcelCompactMode ? 'px-[1px] py-0.5' : 'px-[1px] py-1 xl:px-0.5'
                             } text-center border-r border-slate-100 ${
                               isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-700/40' : ''
                             } ${
@@ -2158,14 +2258,14 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                               }${cell.note ? ` (${cell.note})` : ''}${
                                 cell.updatedBy ? ` · Alterado por ${cell.updatedBy}` : ''
                               }`}
-                              className={`${
+                              className={`w-full max-w-[34px] mx-auto ${
                                 isExcelCompactMode
-                                  ? 'w-6 h-6 rounded-md text-[10px]'
-                                  : 'w-7 h-6 rounded-md text-xs'
-                              } mx-auto font-semibold border flex items-center justify-center transition-transform active:scale-95 cursor-pointer relative ${
+                                  ? 'h-5 xl:h-6 rounded-[4px] text-[9px] lg:text-[10px]'
+                                  : 'h-6 xl:h-7 rounded-[5px] text-[9px] lg:text-[10px] xl:text-[11px]'
+                              } font-semibold leading-none tracking-tighter border flex items-center justify-center transition-transform active:scale-95 cursor-pointer relative ${
                                 meta.bgClass
                               } ${meta.textClass} ${meta.borderClass} ${
-                                conflict ? 'ring-2 ring-rose-500 ring-offset-1' : ''
+                                conflict ? 'ring-2 ring-rose-500 ring-offset-0' : ''
                               }`}
                             >
                               <span>{meta.code}</span>
@@ -2186,15 +2286,15 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                             {!isExcelCompactMode && (
                               <>
                                 {cell.extraHours && cell.extraHours > 0 ? (
-                                  <div className="text-[9px] font-semibold text-teal-700 leading-none mt-0.5 tabular-nums">
+                                  <div className="text-[8px] xl:text-[9px] font-semibold text-teal-700 leading-none mt-0.5 tabular-nums truncate">
                                     +{cell.extraHours}h
                                   </div>
                                 ) : cell.abonedHours && cell.abonedHours > 0 ? (
-                                  <div className="text-[8px] font-semibold text-sky-700 leading-none mt-0.5">
-                                    DECL
+                                  <div className="text-[8px] font-semibold text-sky-700 leading-none mt-0.5 truncate">
+                                    DEC
                                   </div>
                                 ) : cell.extraHours && cell.extraHours < 0 && cell.status !== 'BH' ? (
-                                  <div className="text-[9px] font-semibold text-rose-700 leading-none mt-0.5 tabular-nums">
+                                  <div className="text-[8px] xl:text-[9px] font-semibold text-rose-700 leading-none mt-0.5 tabular-nums truncate">
                                     {cell.extraHours}h
                                   </div>
                                 ) : null}
@@ -2205,17 +2305,17 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                       })}
 
                       {/* Colunas de Totais */}
-                      <td className="px-1.5 py-1 text-center text-xs font-semibold text-slate-800 bg-slate-50/50 border-l border-slate-200 tabular-nums">
+                      <td className="px-0 py-1 text-center text-[10px] xl:text-xs font-semibold text-slate-800 bg-slate-50/50 border-l border-slate-200 tabular-nums">
                         {workShiftsTotal}
                       </td>
-                      <td className="px-1.5 py-1 text-center text-xs font-medium text-slate-600 bg-slate-50/30 border-l border-slate-100 tabular-nums">
+                      <td className="px-0 py-1 text-center text-[10px] xl:text-xs font-medium text-slate-600 bg-slate-50/30 border-l border-slate-100 tabular-nums">
                         {folgasTotal}
                       </td>
-                      <td className="px-1.5 py-1 text-center text-xs font-semibold text-teal-700 bg-teal-50/20 border-l border-slate-100 tabular-nums">
+                      <td className="px-0 py-1 text-center text-[10px] xl:text-xs font-semibold text-teal-700 bg-teal-50/20 border-l border-slate-100 tabular-nums">
                         {bhTotal}
                       </td>
                       <td
-                        className={`px-1.5 py-1 text-center text-xs font-semibold border-l border-slate-100 tabular-nums ${
+                        className={`px-0 py-1 text-center text-[10px] xl:text-xs font-semibold border-l border-slate-100 tabular-nums ${
                           absencesTotal > 0
                             ? 'text-rose-700 bg-rose-50/40'
                             : 'text-slate-400 bg-slate-50/20'
@@ -2231,10 +2331,10 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
               {/* RADAR DE COBERTURA MÍNIMA NO RODAPÉ */}
               <tfoot>
                 <tr className="bg-slate-50 border-t border-slate-200 font-semibold">
-                  <td className="sticky left-0 z-10 bg-slate-50 px-3 py-2 text-xs text-slate-800 border-r border-slate-200">
-                    <div>Cobertura Diária</div>
-                    <div className="text-[10px] font-normal text-slate-500">
-                      Toque para convocar folguista
+                  <td className="sticky left-0 z-10 bg-slate-50 px-2 xl:px-2.5 py-1.5 text-[11px] xl:text-xs text-slate-800 border-r border-slate-200 overflow-hidden">
+                    <div className="truncate">Cobertura</div>
+                    <div className="text-[9px] xl:text-[10px] font-normal text-slate-500 truncate">
+                      Toque p/ folguista
                     </div>
                   </td>
                   {visibleSlots.map((slot, idx) => {
@@ -2245,18 +2345,19 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                       slot.fortnightPart === 2 &&
                       idx > 0 &&
                       visibleSlots[idx - 1]?.fortnightPart === 1;
+                    const stackCoverage = visibleSlots.length > 16;
 
                     return (
                       <td
                         key={slot.isoDate}
-                        className={`p-1 text-center border-r border-slate-200 ${
+                        className={`px-[1px] py-1 text-center border-r border-slate-200 ${
                           isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-700/40' : ''
                         }`}
                       >
                         <button
                           type="button"
                           onClick={() => setCoverageSlotModal(slot)}
-                          className={`w-full py-0.5 px-1 rounded-md text-[10px] font-semibold border tabular-nums cursor-pointer ${
+                          className={`w-full max-w-[34px] mx-auto py-0.5 px-0 rounded-[4px] text-[9px] xl:text-[10px] font-semibold border tabular-nums leading-none cursor-pointer ${
                             hasDeficit
                               ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                               : 'bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100'
@@ -2267,14 +2368,28 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                               : `Cobertura atingida em ${slot.shortDateLabel}: ${cov.scheduledCount}/${cov.minRequired}`
                           }
                         >
-                          {cov.scheduledCount}/{cov.minRequired}
+                          {stackCoverage ? (
+                            <>
+                              <span className="2xl:hidden block leading-none">
+                                {cov.scheduledCount}
+                              </span>
+                              <span className="2xl:hidden block text-[8px] opacity-75 leading-none mt-0.5">
+                                /{cov.minRequired}
+                              </span>
+                              <span className="hidden 2xl:inline">
+                                {cov.scheduledCount}/{cov.minRequired}
+                              </span>
+                            </>
+                          ) : (
+                            `${cov.scheduledCount}/${cov.minRequired}`
+                          )}
                         </button>
                       </td>
                     );
                   })}
                   <td
                     colSpan={4}
-                    className="bg-slate-50 border-l border-slate-200 text-center text-[11px] text-slate-500 px-2 tabular-nums"
+                    className="bg-slate-50 border-l border-slate-200 text-center text-[10px] xl:text-[11px] text-slate-500 px-1 tabular-nums truncate"
                   >
                     {filteredEmployees.length} prof.
                   </td>

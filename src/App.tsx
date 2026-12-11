@@ -2174,7 +2174,7 @@ export default function App() {
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 antialiased flex flex-col md:flex-row">
       {/* MENU LATERAL FIXO À ESQUERDA (DESKTOP >= 768px) */}
-      <aside className="no-print hidden md:flex md:w-60 md:flex-col md:fixed md:inset-y-0 bg-[#0C3A3E] text-white border-r border-[#0C3A3E] z-30">
+      <aside className="no-print hidden md:flex md:w-52 xl:w-56 md:flex-col md:fixed md:inset-y-0 bg-[#0C3A3E] text-white border-r border-[#0C3A3E] z-30">
         <div className="p-4 flex items-center gap-3 border-b border-white/10">
           <Logo size={34} />
           <div className="min-w-0">
@@ -2244,8 +2244,8 @@ export default function App() {
         </div>
       </aside>
 
-      {/* ÁREA PRINCIPAL (Desktop com margem esquerda w-60) */}
-      <div className="flex-1 min-w-0 w-full max-w-full md:pl-60 flex flex-col min-h-screen overflow-x-clip">
+      {/* ÁREA PRINCIPAL (Desktop com margem esquerda sincronizada ao menu lateral) */}
+      <div className="flex-1 min-w-0 w-full max-w-full md:pl-52 xl:pl-56 flex flex-col min-h-screen overflow-x-clip">
         {/* TOP BAR CONTEXTUAL LIMPA (Sem botão global + Colaborador) */}
         <header className="no-print sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe w-full max-w-full">
           <div className="px-3.5 sm:px-4 md:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3 w-full max-w-full">
@@ -2302,7 +2302,13 @@ export default function App() {
         </header>
 
         {/* CONTEÚDO DA TELA ATIVA */}
-        <main className="flex-1 min-w-0 p-3.5 sm:p-4 md:p-6 pb-24 md:pb-10 max-w-[1440px] w-full mx-auto space-y-5 overflow-x-clip">
+        <main
+          className={`flex-1 min-w-0 w-full mx-auto overflow-x-clip ${
+            navContext.activePage === 'escala'
+              ? 'p-2 sm:p-3 md:px-2.5 md:py-3 pb-24 md:pb-4 max-w-none space-y-3'
+              : 'p-3.5 sm:p-4 md:p-6 pb-24 md:pb-10 max-w-[1440px] space-y-5'
+          }`}
+        >
           {syncNoticeMsg && (
             <div className="no-print p-3 rounded-xl bg-white border border-slate-200 text-slate-800 text-xs font-medium flex items-center gap-2 shadow-xs">
               <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
