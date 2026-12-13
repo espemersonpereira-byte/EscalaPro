@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AbsenceRecord,
   ACCESS_ROLE_LABELS,
@@ -152,6 +152,170 @@ function inferDefaultShiftHours(emp: Employee): number {
   return emp.regime === '12x36_ODD' || emp.regime === '12x36_EVEN' ? 12 : 8;
 }
 
+const NAME_CONNECTORS = new Set(['de', 'da', 'do', 'dos', 'das', 'e']);
+
+function toCleanNameWord(word: string): string {
+  if (!word) return '';
+  const isAllCaps = word.length > 1 && word === word.toUpperCase();
+  if (isAllCaps) {
+    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  }
+  return word;
+}
+
+function formatShortEmployeeName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '';
+  if (parts.length === 1) return toCleanNameWord(parts[0]);
+
+  const first = toCleanNameWord(parts[0]);
+  // Escolhe o segundo nome significativo (pula conectores como "de", "da", "dos")
+  const secondIdx = parts.findIndex((p, idx) => idx > 0 && !NAME_CONNECTORS.has(p.toLowerCase()));
+  const second = secondIdx > 0 ? toCleanNameWord(parts[secondIdx]) : toCleanNameWord(parts[1]);
+  return `${first} ${second}`;
+}
+
+function countSavedCellsInSlots(
+  schedules: EscalaProState['schedules'],
+  slots: ScheduleCycleSlot[]
+): number {
+  let count = 0;
+  for (const slot of slots) {
+    const monthBucket = schedules[slot.ymKey];
+    if (!monthBucket) continue;
+    for (const empId of Object.keys(monthBucket)) {
+      if (monthBucket[empId]?.[slot.day]) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+function resolveInitialScheduleCycle(
+  schedules: EscalaProState['schedules'],
+  now: Date
+): { year: number; month0: number; mode: SchedulePeriodViewMode } {
+  const curYear = now.getFullYear();
+  const curMonth0 = now.getMonth();
+  const todayDay = now.getDate();
+
+  // O ciclo quinzenal (16..fim + 01..15) que CONTÉM a data de hoje:
+  // - Dias 01 a 15 pertencem ao ciclo iniciado no dia 16 do MÊS ANTERIOR
+  // - Dias 16 a 31 pertencem ao ciclo iniciado no dia 16 do MÊS ATUAL
+  const activeCycleYear = todayDay <= 15 && curMonth0 === 0 ? curYear - 1 : curYear;
+  const activeCycleMonth0 =
+    todayDay <= 15 ? (curMonth0 === 0 ? 11 : curMonth0 - 1) : curMonth0;
+
+  // 1. Se o ciclo que contém HOJE já tem escala lançada/importada, abre exatamente nele
+  const activeCycleSlots = buildFortnightCycleSlots(
+    activeCycleYear,
+    activeCycleMonth0,
+    'CYCLE_16_15_FULL'
+  );
+  const activeCycleCount = countSavedCellsInSlots(schedules, activeCycleSlots);
+
+  // Verifica também se existe escala de Mês Inteiro (01..31) importada no mês atual sem dados na 2ª quinzena do mês anterior
+  if (todayDay <= 15) {
+    const prevPartSlots = buildFortnightCycleSlots(
+      activeCycleYear,
+      activeCycleMonth0,
+      'FORTNIGHT_16_END'
+    );
+    const curMonthSlots = buildFortnightCycleSlots(curYear, curMonth0, 'CALENDAR_MONTH');
+    const curMonthSecondHalfSlots = buildFortnightCycleSlots(
+      curYear,
+      curMonth0,
+      'FORTNIGHT_16_END'
+    );
+    const prevPartCount = countSavedCellsInSlots(schedules, prevPartSlots);
+    const curMonthCount = countSavedCellsInSlots(schedules, curMonthSlots);
+    const curMonthSecondHalfCount = countSavedCellsInSlots(schedules, curMonthSecondHalfSlots);
+
+    if (prevPartCount === 0 && curMonthCount > 0 && curMonthSecondHalfCount > 0) {
+      return { year: curYear, month0: curMonth0, mode: 'CALENDAR_MONTH' };
+    }
+  }
+
+  if (activeCycleCount > 0) {
+    return { year: activeCycleYear, month0: activeCycleMonth0, mode: 'CYCLE_16_15_FULL' };
+  }
+
+  // 2. Se o mês atual (16/mês atual a 15/próximo) já tem escala lançada/importada
+  const curCycleSlots = buildFortnightCycleSlots(curYear, curMonth0, 'CYCLE_16_15_FULL');
+  if (countSavedCellsInSlots(schedules, curCycleSlots) > 0) {
+    return { year: curYear, month0: curMonth0, mode: 'CYCLE_16_15_FULL' };
+  }
+
+  // 3. Procura se existe alguma outra escala importada/salva (ex: PDF) e escolhe a mais próxima de hoje
+  const nonEmptyYmKeys = Object.keys(schedules).filter((ymKey) => {
+    const bucket = schedules[ymKey];
+    if (!bucket) return false;
+    return Object.values(bucket).some((empDays) => empDays && Object.keys(empDays).length > 0);
+  });
+
+  if (nonEmptyYmKeys.length > 0) {
+    const todayIndex = curYear * 12 + curMonth0;
+    let bestCandidate: { year: number; month0: number; mode: SchedulePeriodViewMode; dist: number } | null =
+      null;
+
+    for (const ymKey of nonEmptyYmKeys) {
+      const [yStr, mStr] = ymKey.split('-');
+      const y = Number(yStr);
+      const m0 = Number(mStr) - 1;
+      if (!Number.isFinite(y) || !Number.isFinite(m0) || m0 < 0 || m0 > 11) continue;
+
+      const bucket = schedules[ymKey];
+      let hasFirstHalf = false;
+      let hasSecondHalf = false;
+      for (const empDays of Object.values(bucket)) {
+        if (!empDays) continue;
+        for (const dayStr of Object.keys(empDays)) {
+          const d = Number(dayStr);
+          if (d >= 1 && d <= 15) hasFirstHalf = true;
+          if (d >= 16) hasSecondHalf = true;
+        }
+      }
+
+      // Se só tem dias 01..15 neste mês, pertence ao ciclo iniciado no mês anterior
+      let targetYear = y;
+      let targetMonth0 = m0;
+      let targetMode: SchedulePeriodViewMode = 'CYCLE_16_15_FULL';
+      if (hasFirstHalf && !hasSecondHalf) {
+        targetYear = m0 === 0 ? y - 1 : y;
+        targetMonth0 = m0 === 0 ? 11 : m0 - 1;
+      } else if (hasFirstHalf && hasSecondHalf) {
+        const prevY = m0 === 0 ? y - 1 : y;
+        const prevM0 = m0 === 0 ? 11 : m0 - 1;
+        const prevHasSecondHalf =
+          countSavedCellsInSlots(
+            schedules,
+            buildFortnightCycleSlots(prevY, prevM0, 'FORTNIGHT_16_END')
+          ) > 0;
+        if (!prevHasSecondHalf) {
+          targetMode = 'CALENDAR_MONTH';
+        }
+      }
+
+      const dist = Math.abs(targetYear * 12 + targetMonth0 - todayIndex);
+      if (!bestCandidate || dist < bestCandidate.dist) {
+        bestCandidate = { year: targetYear, month0: targetMonth0, mode: targetMode, dist };
+      }
+    }
+
+    if (bestCandidate) {
+      return {
+        year: bestCandidate.year,
+        month0: bestCandidate.month0,
+        mode: bestCandidate.mode,
+      };
+    }
+  }
+
+  // 4. Fallback padrão: sempre o ciclo quinzenal que contém o dia de HOJE
+  return { year: activeCycleYear, month0: activeCycleMonth0, mode: 'CYCLE_16_15_FULL' };
+}
+
 export const SchedulePage: React.FC<SchedulePageProps> = ({
   state,
   navContext,
@@ -162,11 +326,34 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
   onOpenEmployeeModal,
 }) => {
   const now = new Date();
-  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
-  const [selectedMonth0, setSelectedMonth0] = useState<number>(now.getMonth());
+  const initialCycle = useMemo(
+    () => resolveInitialScheduleCycle(state.schedules, new Date()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  const [selectedYear, setSelectedYear] = useState<number>(initialCycle.year);
+  const [selectedMonth0, setSelectedMonth0] = useState<number>(initialCycle.month0);
   // Padrão: Escala Quinzenal Completa (16 do mês inicial até 15 do mês seguinte, ex: 16/11 a 30/11 e 01/12 a 15/12)
-  const [periodViewMode, setPeriodViewMode] =
-    useState<SchedulePeriodViewMode>('CYCLE_16_15_FULL');
+  const [periodViewMode, setPeriodViewMode] = useState<SchedulePeriodViewMode>(
+    initialCycle.mode
+  );
+  const hasManualPeriodChangeRef = useRef<boolean>(false);
+  const gridScrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Caso os dados da nuvem cheguem após o primeiro render e o usuário ainda não tenha trocado de mês manualmente,
+  // sincroniza automaticamente para o ciclo real do mês atual / escala importada.
+  const schedulesKeysSignature = useMemo(
+    () => Object.keys(state.schedules).sort().join(','),
+    [state.schedules]
+  );
+  useEffect(() => {
+    if (hasManualPeriodChangeRef.current || !schedulesKeysSignature) return;
+    const resolved = resolveInitialScheduleCycle(state.schedules, new Date());
+    setSelectedYear(resolved.year);
+    setSelectedMonth0(resolved.month0);
+    setPeriodViewMode(resolved.mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schedulesKeysSignature]);
 
   // Modal de edição rápida da célula da escala (agora ciente do ano, mês e dia exato do slot quinzenal)
   const [editingCell, setEditingCell] = useState<{
@@ -481,6 +668,43 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
     () => visibleSlots.filter((s) => s.fortnightPart === 2).length,
     [visibleSlots]
   );
+
+  const todaySlotIndex = useMemo(() => {
+    const t = new Date();
+    return visibleSlots.findIndex(
+      (s) =>
+        s.year === t.getFullYear() &&
+        s.monthIndex0 === t.getMonth() &&
+        s.day === t.getDate()
+    );
+  }, [visibleSlots]);
+
+  const secondFortnightStartIndex = useMemo(
+    () => visibleSlots.findIndex((s) => s.fortnightPart === 2),
+    [visibleSlots]
+  );
+
+  const scrollMobileGridToIndex = (slotIdx: number, smooth = true) => {
+    const el = gridScrollContainerRef.current;
+    if (!el || typeof window === 'undefined' || window.innerWidth >= 768) return;
+    const MOBILE_DAY_COL_PX = 34;
+    // Mostra 1 dia antes do alvo para contexto visual sem cortar
+    const targetLeft = Math.max(0, (slotIdx - 1) * MOBILE_DAY_COL_PX);
+    el.scrollTo({ left: targetLeft, behavior: smooth ? 'smooth' : 'auto' });
+  };
+
+  useEffect(() => {
+    if (mobileScheduleView !== 'GRID') return;
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
+    const timer = window.setTimeout(() => {
+      if (todaySlotIndex >= 0) {
+        scrollMobileGridToIndex(todaySlotIndex, false);
+      } else {
+        gridScrollContainerRef.current?.scrollTo({ left: 0, behavior: 'auto' });
+      }
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [mobileScheduleView, selectedYear, selectedMonth0, periodViewMode, todaySlotIndex]);
 
   const handlePrevCycle = () => {
     if (selectedMonth0 === 0) {
@@ -1147,68 +1371,80 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
         </div>
       </div>
 
-      {/* Topo Compacto na Aba Escala (Máximo 2 Linhas de Controle) */}
-      <section className="no-print shrink-0 bg-white rounded-xl border border-slate-200 p-3 sm:p-3.5 space-y-2.5 shadow-xs">
-        {/* Linha 1: Seletor de Período/Ciclo à esquerda + Menu dropdown Ações ▾ + 1 Botão Primário Compacto à direita */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
+      {/* Topo Compacto na Aba Escala (Adaptado para Celular e Desktop) */}
+      <section className="no-print shrink-0 bg-white rounded-xl border border-slate-200 p-2.5 sm:p-3.5 space-y-2.5 shadow-xs">
+        {/* Linha 1: Seletor de Período/Ciclo (largura total no celular) + Ações e Gerar Escala */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2">
+          <div className="flex items-center gap-1.5 w-full sm:w-auto min-w-0">
             <button
               type="button"
-              onClick={handlePrevCycle}
-              className="p-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer shrink-0"
+              onClick={() => {
+                hasManualPeriodChangeRef.current = true;
+                handlePrevCycle();
+              }}
+              className="h-10 w-9 sm:w-9 flex items-center justify-center rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer shrink-0"
               title="Ciclo anterior"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
-              <select
-                value={selectedMonth0}
-                onChange={(e) => setSelectedMonth0(Number(e.target.value))}
-                aria-label="Selecionar ciclo quinzenal de meses"
-                className="appearance-none w-full min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 cursor-pointer truncate tabular-nums"
-              >
-                {MONTH_NAMES.map((mName, idx) => {
-                  const nxtIdx = (idx + 1) % 12;
-                  return (
-                    <option key={mName} value={idx}>
-                      {MONTH_SHORT[idx]}/{MONTH_SHORT[nxtIdx]} (16/{MONTH_SHORT[idx]} a 15/{MONTH_SHORT[nxtIdx]})
-                    </option>
-                  );
-                })}
-              </select>
-
-              <select
-                value={selectedYear}
-                onChange={(e) => setSelectedYear(Number(e.target.value))}
-                aria-label="Selecionar ano inicial do ciclo"
-                className="appearance-none w-20 min-w-0 max-w-full box-border bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 cursor-pointer shrink-0 tabular-nums"
-              >
-                {availableYears.map((yr) => (
-                  <option key={yr} value={yr}>
-                    {yr}
+            <select
+              value={selectedMonth0}
+              onChange={(e) => {
+                hasManualPeriodChangeRef.current = true;
+                setSelectedMonth0(Number(e.target.value));
+              }}
+              aria-label="Selecionar ciclo quinzenal de meses"
+              className="flex-1 min-w-0 sm:w-auto sm:flex-initial h-10 bg-white border border-slate-300 rounded-lg px-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 cursor-pointer truncate tabular-nums"
+            >
+              {MONTH_NAMES.map((mName, idx) => {
+                const nxtIdx = (idx + 1) % 12;
+                return (
+                  <option key={mName} value={idx}>
+                    {periodViewMode === 'CALENDAR_MONTH'
+                      ? `${MONTH_NAMES[idx]} (01 a ${getDaysInMonth(selectedYear, idx)})`
+                      : `${MONTH_SHORT[idx]}/${MONTH_SHORT[nxtIdx]} (16/${MONTH_SHORT[idx]}–15/${MONTH_SHORT[nxtIdx]})`}
                   </option>
-                ))}
-              </select>
-            </div>
+                );
+              })}
+            </select>
+
+            <select
+              value={selectedYear}
+              onChange={(e) => {
+                hasManualPeriodChangeRef.current = true;
+                setSelectedYear(Number(e.target.value));
+              }}
+              aria-label="Selecionar ano inicial do ciclo"
+              className="w-[74px] sm:w-[82px] shrink-0 h-10 bg-white border border-slate-300 rounded-lg px-2 text-sm font-semibold text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700 cursor-pointer tabular-nums"
+            >
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </select>
 
             <button
               type="button"
-              onClick={handleNextCycle}
-              className="p-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer shrink-0"
+              onClick={() => {
+                hasManualPeriodChangeRef.current = true;
+                handleNextCycle();
+              }}
+              className="h-10 w-9 sm:w-9 flex items-center justify-center rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer shrink-0"
               title="Próximo ciclo"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
             {/* Menu Dropdown Ações ▾ */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setIsActionsMenuOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
+                className="w-full sm:w-auto h-10 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer"
               >
                 <span>Ações</span>
                 {scheduleConflicts.length > 0 && (
@@ -1349,7 +1585,7 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                 );
                 setTimeout(() => setAutoGenBanner(null), 5000);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto h-10 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Gerar Escala</span>
@@ -1358,19 +1594,19 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
         </div>
 
         {/* Linha 2: Campo de Busca + Botão Filtros (com badge numérico) + Toggle Segmentado (Lista | Grade) */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100">
-          <div className="relative flex-1 min-w-[180px]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="relative w-full sm:flex-1 min-w-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={employeeSearchTerm}
               onChange={(e) => setEmployeeSearchTerm(e.target.value)}
               placeholder="Buscar colaborador..."
-              className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
+              className="w-full h-10 pl-9 pr-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-700"
             />
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setIsFilterDrawerOpen(true)}
@@ -1511,7 +1747,10 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 [&>*]:min-w-0">
                   <button
                     type="button"
-                    onClick={() => setPeriodViewMode('CYCLE_16_15_FULL')}
+                    onClick={() => {
+                      hasManualPeriodChangeRef.current = true;
+                      setPeriodViewMode('CYCLE_16_15_FULL');
+                    }}
                     className={`px-3 py-2 rounded-lg text-xs font-medium border text-left transition-colors cursor-pointer ${
                       periodViewMode === 'CYCLE_16_15_FULL'
                         ? 'bg-teal-50 text-teal-700 border-teal-700 font-semibold'
@@ -1522,7 +1761,10 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPeriodViewMode('FORTNIGHT_16_END')}
+                    onClick={() => {
+                      hasManualPeriodChangeRef.current = true;
+                      setPeriodViewMode('FORTNIGHT_16_END');
+                    }}
                     className={`px-3 py-2 rounded-lg text-xs font-medium border text-left transition-colors cursor-pointer ${
                       periodViewMode === 'FORTNIGHT_16_END'
                         ? 'bg-teal-50 text-teal-700 border-teal-700 font-semibold'
@@ -1533,7 +1775,10 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPeriodViewMode('FORTNIGHT_01_15')}
+                    onClick={() => {
+                      hasManualPeriodChangeRef.current = true;
+                      setPeriodViewMode('FORTNIGHT_01_15');
+                    }}
                     className={`px-3 py-2 rounded-lg text-xs font-medium border text-left transition-colors cursor-pointer ${
                       periodViewMode === 'FORTNIGHT_01_15'
                         ? 'bg-teal-50 text-teal-700 border-teal-700 font-semibold'
@@ -1544,7 +1789,10 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPeriodViewMode('CALENDAR_MONTH')}
+                    onClick={() => {
+                      hasManualPeriodChangeRef.current = true;
+                      setPeriodViewMode('CALENDAR_MONTH');
+                    }}
                     className={`px-3 py-2 rounded-lg text-xs font-medium border text-left transition-colors cursor-pointer ${
                       periodViewMode === 'CALENDAR_MONTH'
                         ? 'bg-teal-50 text-teal-700 border-teal-700 font-semibold'
@@ -2058,345 +2306,403 @@ export const SchedulePage: React.FC<SchedulePageProps> = ({
             </button>
           </div>
         ) : (
-          <div
-            className={
-              isFullScreenGrid
-                ? 'flex-1 min-h-0 overflow-y-auto overflow-x-auto md:overflow-x-hidden'
-                : 'overflow-y-auto overflow-x-auto md:overflow-x-hidden max-h-[calc(100vh-200px)]'
-            }
-          >
-            <table className="w-full min-w-[820px] md:min-w-0 md:table-fixed border-collapse text-left print-table">
-              <colgroup>
-                <col
-                  className={
-                    isExcelCompactMode
-                      ? 'w-[116px] lg:w-[132px] xl:w-[148px] 2xl:w-[176px]'
-                      : 'w-[124px] lg:w-[142px] xl:w-[162px] 2xl:w-[192px]'
-                  }
-                />
-                {visibleSlots.map((slot) => (
-                  <col key={`col-${slot.isoDate}`} />
-                ))}
-                <col className="w-[22px] lg:w-[24px] xl:w-[27px] 2xl:w-[32px]" />
-                <col className="w-[22px] lg:w-[24px] xl:w-[27px] 2xl:w-[32px]" />
-                <col className="w-[22px] lg:w-[24px] xl:w-[27px] 2xl:w-[32px]" />
-                <col className="w-[24px] lg:w-[26px] xl:w-[29px] 2xl:w-[34px]" />
-              </colgroup>
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200">
-                  <th
-                    className={`sticky top-0 left-0 z-30 bg-slate-50 px-2 xl:px-2.5 ${
-                      isExcelCompactMode ? 'py-1.5' : 'py-2'
-                    } text-[10px] xl:text-[11px] font-semibold text-slate-700 border-b border-r border-slate-200 truncate`}
+          <>
+            {/* Barra móvel de navegação rápida pela grade (visível apenas no celular) */}
+            <div className="md:hidden no-print px-2.5 py-2 bg-slate-50/90 border-b border-slate-200 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-600 truncate tabular-nums">
+                {periodViewMode === 'CALENDAR_MONTH'
+                  ? `${MONTH_SHORT[selectedMonth0]}/${selectedYear} · ${visibleSlots.length}d`
+                  : `${MONTH_SHORT[selectedMonth0]}/${MONTH_SHORT[nextYm.monthIndex0]} · ${visibleSlots.length}d`}
+              </span>
+              <div className="flex items-center gap-1 shrink-0">
+                {todaySlotIndex >= 0 && (
+                  <button
+                    type="button"
+                    onClick={() => scrollMobileGridToIndex(todaySlotIndex)}
+                    className="px-2 py-1 rounded-md bg-teal-700 text-white text-[10px] font-semibold cursor-pointer"
                   >
-                    Colaborador
-                  </th>
-                  {visibleSlots.map((slot, idx) => {
-                    const dateObj = new Date(slot.year, slot.monthIndex0, slot.day);
-                    const dow = dateObj.getDay();
-                    const isWeekend = dow === 0 || dow === 6;
-                    const isToday =
-                      slot.year === now.getFullYear() &&
-                      slot.monthIndex0 === now.getMonth() &&
-                      slot.day === now.getDate();
-                    const isFirstOfSecondFortnight =
-                      periodViewMode === 'CYCLE_16_15_FULL' &&
-                      slot.fortnightPart === 2 &&
-                      idx > 0 &&
-                      visibleSlots[idx - 1]?.fortnightPart === 1;
-                    const useCompactWeekday = visibleSlots.length > 16;
+                    Hoje
+                  </button>
+                )}
+                {periodViewMode === 'CYCLE_16_15_FULL' && secondFortnightStartIndex > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => scrollMobileGridToIndex(0)}
+                      className="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-700 text-[10px] font-semibold cursor-pointer"
+                    >
+                      16–{startDaysInMonth}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollMobileGridToIndex(secondFortnightStartIndex)}
+                      className="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-700 text-[10px] font-semibold cursor-pointer"
+                    >
+                      01–15
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = gridScrollContainerRef.current;
+                    if (el) el.scrollTo({ left: el.scrollWidth, behavior: 'smooth' });
+                  }}
+                  className="px-2 py-1 rounded-md bg-white border border-slate-300 text-slate-700 text-[10px] font-semibold cursor-pointer"
+                >
+                  Totais
+                </button>
+              </div>
+            </div>
+
+            <div
+              ref={gridScrollContainerRef}
+              className={
+                isFullScreenGrid
+                  ? 'flex-1 min-h-0 overflow-y-auto overflow-x-auto md:overflow-x-hidden'
+                  : 'overflow-y-auto overflow-x-auto md:overflow-x-hidden max-h-[calc(100vh-240px)] md:max-h-[calc(100vh-200px)]'
+              }
+            >
+              <table className="table-fixed w-max md:w-full border-collapse text-left print-table">
+                <colgroup>
+                  <col
+                    className={
+                      isExcelCompactMode
+                        ? 'w-[106px] md:w-[116px] lg:w-[132px] xl:w-[148px] 2xl:w-[176px]'
+                        : 'w-[114px] md:w-[124px] lg:w-[142px] xl:w-[162px] 2xl:w-[192px]'
+                    }
+                  />
+                  {visibleSlots.map((slot) => (
+                    <col key={`col-${slot.isoDate}`} className="w-[34px] md:w-auto" />
+                  ))}
+                  <col className="w-[30px] md:w-[22px] lg:w-[24px] xl:w-[27px] 2xl:w-[32px]" />
+                  <col className="w-[30px] md:w-[22px] lg:w-[24px] xl:w-[27px] 2xl:w-[32px]" />
+                  <col className="w-[30px] md:w-[22px] lg:w-[24px] xl:w-[27px] 2xl:w-[32px]" />
+                  <col className="w-[32px] md:w-[24px] lg:w-[26px] xl:w-[29px] 2xl:w-[34px]" />
+                </colgroup>
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200">
+                    <th
+                      className={`sticky top-0 left-0 z-30 bg-slate-50 px-2 xl:px-2.5 ${
+                        isExcelCompactMode ? 'py-1.5' : 'py-2'
+                      } text-[10px] xl:text-[11px] font-semibold text-slate-700 border-b border-r border-slate-200 truncate shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] md:shadow-none`}
+                    >
+                      Colaborador
+                    </th>
+                    {visibleSlots.map((slot, idx) => {
+                      const dateObj = new Date(slot.year, slot.monthIndex0, slot.day);
+                      const dow = dateObj.getDay();
+                      const isWeekend = dow === 0 || dow === 6;
+                      const isToday =
+                        slot.year === now.getFullYear() &&
+                        slot.monthIndex0 === now.getMonth() &&
+                        slot.day === now.getDate();
+                      const isFirstOfSecondFortnight =
+                        periodViewMode === 'CYCLE_16_15_FULL' &&
+                        slot.fortnightPart === 2 &&
+                        idx > 0 &&
+                        visibleSlots[idx - 1]?.fortnightPart === 1;
+                      const useCompactWeekday = visibleSlots.length > 16;
+
+                      return (
+                        <th
+                          key={slot.isoDate}
+                          title={`${WEEKDAY_SHORT[dow]}, ${slot.shortDateLabel}`}
+                          className={`sticky top-0 z-20 px-0 tracking-normal ${
+                            isExcelCompactMode ? 'py-1' : 'py-1.5'
+                          } text-center border-b border-r border-slate-200 select-none ${
+                            isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-700' : ''
+                          } ${
+                            isToday
+                              ? 'bg-teal-700 text-white'
+                              : isWeekend
+                              ? 'bg-slate-100 text-slate-700'
+                              : 'bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          <div className="text-[9px] font-medium leading-none tracking-normal">
+                            {useCompactWeekday ? (
+                              <>
+                                <span className="2xl:hidden">{WEEKDAY_LETTER[dow]}</span>
+                                <span className="hidden 2xl:inline">{WEEKDAY_SHORT[dow]}</span>
+                              </>
+                            ) : (
+                              WEEKDAY_SHORT[dow]
+                            )}
+                          </div>
+                          <div className="text-[10px] xl:text-[11px] font-semibold tabular-nums leading-tight mt-0.5 tracking-normal">
+                            {String(slot.day).padStart(2, '0')}
+                          </div>
+                        </th>
+                      );
+                    })}
+                    <th
+                      title="Total de Plantões (Diurnos + Noturnos + Permutas)"
+                      className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-slate-700 bg-slate-50 border-b border-l border-slate-200"
+                    >
+                      PL
+                    </th>
+                    <th
+                      title="Total de Folgas de Escala (F)"
+                      className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-slate-600 bg-slate-50 border-b border-l border-slate-200"
+                    >
+                      FG
+                    </th>
+                    <th
+                      title="Total de Folgas de Banco de Horas (BH)"
+                      className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-teal-700 bg-slate-50 border-b border-l border-slate-200"
+                    >
+                      BH
+                    </th>
+                    <th
+                      title="Atestados, Faltas ou Férias no período"
+                      className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-rose-700 bg-slate-50 border-b border-l border-slate-200"
+                    >
+                      AUS
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-100">
+                  {filteredEmployees.map((emp) => {
+                    const unitName = getUnitName(emp.unitId);
+                    const shortName = formatShortEmployeeName(emp.name);
+                    let workShiftsTotal = 0;
+                    let folgasTotal = 0;
+                    let bhTotal = 0;
+                    let absencesTotal = 0;
+
+                    for (const s of visibleSlots) {
+                      const st = getCellForEmployeeSlot(emp, s).status;
+                      if (st === 'D' || st === 'N' || st === 'TR') workShiftsTotal++;
+                      else if (st === 'F') folgasTotal++;
+                      else if (st === 'BH') bhTotal++;
+                      else if (st === 'AT' || st === 'FA' || st === 'FE') absencesTotal++;
+                    }
 
                     return (
-                      <th
-                        key={slot.isoDate}
-                        title={`${WEEKDAY_SHORT[dow]}, ${slot.shortDateLabel}`}
-                        className={`sticky top-0 z-20 px-0 tracking-normal ${
-                          isExcelCompactMode ? 'py-1' : 'py-1.5'
-                        } text-center border-b border-r border-slate-200 select-none ${
-                          isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-700' : ''
-                        } ${
-                          isToday
-                            ? 'bg-teal-700 text-white'
-                            : isWeekend
-                            ? 'bg-slate-100 text-slate-700'
-                            : 'bg-slate-50 text-slate-600'
-                        }`}
+                      <tr
+                        key={emp.id}
+                        className="hover:bg-slate-50/80 transition-colors group/row"
                       >
-                        <div className="text-[9px] font-medium leading-none tracking-normal">
-                          {useCompactWeekday ? (
-                            <>
-                              <span className="2xl:hidden">{WEEKDAY_LETTER[dow]}</span>
-                              <span className="hidden 2xl:inline">{WEEKDAY_SHORT[dow]}</span>
-                            </>
-                          ) : (
-                            WEEKDAY_SHORT[dow]
-                          )}
-                        </div>
-                        <div className="text-[10px] xl:text-[11px] font-semibold tabular-nums leading-tight mt-0.5 tracking-normal">
-                          {String(slot.day).padStart(2, '0')}
-                        </div>
-                      </th>
-                    );
-                  })}
-                  <th
-                    title="Total de Plantões (Diurnos + Noturnos + Permutas)"
-                    className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-slate-700 bg-slate-50 border-b border-l border-slate-200"
-                  >
-                    PL
-                  </th>
-                  <th
-                    title="Total de Folgas de Escala (F)"
-                    className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-slate-600 bg-slate-50 border-b border-l border-slate-200"
-                  >
-                    FG
-                  </th>
-                  <th
-                    title="Total de Folgas de Banco de Horas (BH)"
-                    className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-teal-700 bg-slate-50 border-b border-l border-slate-200"
-                  >
-                    BH
-                  </th>
-                  <th
-                    title="Atestados, Faltas ou Férias no período"
-                    className="sticky top-0 z-20 px-0 py-1.5 text-center text-[9px] xl:text-[10px] font-semibold tracking-normal text-rose-700 bg-slate-50 border-b border-l border-slate-200"
-                  >
-                    AUS
-                  </th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-slate-100">
-                {filteredEmployees.map((emp) => {
-                  const unitName = getUnitName(emp.unitId);
-                  let workShiftsTotal = 0;
-                  let folgasTotal = 0;
-                  let bhTotal = 0;
-                  let absencesTotal = 0;
-
-                  for (const s of visibleSlots) {
-                    const st = getCellForEmployeeSlot(emp, s).status;
-                    if (st === 'D' || st === 'N' || st === 'TR') workShiftsTotal++;
-                    else if (st === 'F') folgasTotal++;
-                    else if (st === 'BH') bhTotal++;
-                    else if (st === 'AT' || st === 'FA' || st === 'FE') absencesTotal++;
-                  }
-
-                  return (
-                    <tr
-                      key={emp.id}
-                      className="hover:bg-slate-50/80 transition-colors group/row"
-                    >
-                      {/* Coluna fixa à esquerda com nome clicável */}
-                      <td
-                        className={`sticky left-0 z-10 bg-white group-hover/row:bg-slate-50 px-2 xl:px-2.5 ${
-                          isExcelCompactMode ? 'py-1' : 'py-1.5'
-                        } border-r border-slate-200 overflow-hidden`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onOpenEmployeeModal(emp.id)}
-                          title={`${emp.name} · ${emp.role} · ${unitName}${
-                            emp.workHours ? ` · ${emp.workHours}` : ''
-                          }`}
-                          className="text-left group cursor-pointer block w-full min-w-0 overflow-hidden"
+                        {/* Coluna fixa à esquerda com nome curto no celular e completo no desktop */}
+                        <td
+                          className={`sticky left-0 z-10 bg-white group-hover/row:bg-slate-50 px-2 xl:px-2.5 ${
+                            isExcelCompactMode ? 'py-1' : 'py-1.5'
+                          } border-r border-slate-200 overflow-hidden shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] md:shadow-none`}
                         >
-                          <p className="text-[11px] xl:text-xs font-semibold text-slate-900 group-hover:text-teal-700 truncate leading-tight">
-                            {emp.name}
-                          </p>
-                          <p className="text-[10px] text-slate-500 truncate leading-tight mt-0.5">
-                            {emp.role} · {unitName}
-                          </p>
-                          {!isExcelCompactMode && (
-                            <p className="hidden xl:block text-[9px] text-slate-400 truncate leading-tight mt-0.5 tabular-nums">
-                              {emp.workHours}
-                            </p>
-                          )}
-                        </button>
-                      </td>
-
-                      {/* Células dos dias */}
-                      {visibleSlots.map((slot, idx) => {
-                        const cell = getCellForEmployeeSlot(emp, slot);
-                        const meta = SHIFT_STATUS_META[cell.status];
-                        const dateObj = new Date(slot.year, slot.monthIndex0, slot.day);
-                        const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
-                        const hasUnitOverride =
-                          Boolean(cell.unitOverrideId) && cell.unitOverrideId !== emp.unitId;
-                        const isFirstOfSecondFortnight =
-                          periodViewMode === 'CYCLE_16_15_FULL' &&
-                          slot.fortnightPart === 2 &&
-                          idx > 0 &&
-                          visibleSlots[idx - 1]?.fortnightPart === 1;
-                        const conflict = conflictByEmpDateMap.get(
-                          `${emp.id}_${slot.isoDate}`
-                        );
-
-                        return (
-                          <td
-                            key={slot.isoDate}
-                            className={`${
-                              isExcelCompactMode ? 'px-[1px] py-0.5' : 'px-[1px] py-1 xl:px-0.5'
-                            } text-center border-r border-slate-100 ${
-                              isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-700/40' : ''
-                            } ${
-                              conflict
-                                ? 'bg-rose-50/60'
-                                : isWeekend
-                                ? 'bg-slate-50/70'
-                                : ''
+                          <button
+                            type="button"
+                            onClick={() => onOpenEmployeeModal(emp.id)}
+                            title={`${emp.name} · ${emp.role} · ${unitName}${
+                              emp.workHours ? ` · ${emp.workHours}` : ''
                             }`}
+                            className="text-left group cursor-pointer block w-full min-w-0 overflow-hidden"
                           >
-                            <button
-                              type="button"
-                              onClick={() => openCellEditor(emp, slot)}
-                              title={`${emp.name} — Dia ${slot.shortDateLabel}: ${meta.label}${
-                                conflict ? ` · ALERTA: ${conflict.description}` : ''
-                              }${
-                                hasUnitOverride && cell.unitOverrideId
-                                  ? ` · Direcionado para ${getUnitName(cell.unitOverrideId)}`
-                                  : ''
-                              }${cell.note ? ` (${cell.note})` : ''}${
-                                cell.updatedBy ? ` · Alterado por ${cell.updatedBy}` : ''
-                              }`}
-                              className={`w-full max-w-[34px] mx-auto ${
+                            <p className="text-[11px] xl:text-xs font-semibold text-slate-900 group-hover:text-teal-700 truncate leading-tight">
+                              <span className="md:hidden">{shortName}</span>
+                              <span className="hidden md:inline">{emp.name}</span>
+                            </p>
+                            <p className="text-[9.5px] md:text-[10px] text-slate-500 truncate leading-tight mt-0.5">
+                              <span className="md:hidden">{unitName}</span>
+                              <span className="hidden md:inline">
+                                {emp.role} · {unitName}
+                              </span>
+                            </p>
+                            {!isExcelCompactMode && (
+                              <p className="hidden xl:block text-[9px] text-slate-400 truncate leading-tight mt-0.5 tabular-nums">
+                                {emp.workHours}
+                              </p>
+                            )}
+                          </button>
+                        </td>
+
+                        {/* Células dos dias */}
+                        {visibleSlots.map((slot, idx) => {
+                          const cell = getCellForEmployeeSlot(emp, slot);
+                          const meta = SHIFT_STATUS_META[cell.status];
+                          const dateObj = new Date(slot.year, slot.monthIndex0, slot.day);
+                          const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
+                          const hasUnitOverride =
+                            Boolean(cell.unitOverrideId) && cell.unitOverrideId !== emp.unitId;
+                          const isFirstOfSecondFortnight =
+                            periodViewMode === 'CYCLE_16_15_FULL' &&
+                            slot.fortnightPart === 2 &&
+                            idx > 0 &&
+                            visibleSlots[idx - 1]?.fortnightPart === 1;
+                          const conflict = conflictByEmpDateMap.get(
+                            `${emp.id}_${slot.isoDate}`
+                          );
+
+                          return (
+                            <td
+                              key={slot.isoDate}
+                              className={`${
                                 isExcelCompactMode
-                                  ? 'h-5 xl:h-6 rounded-[4px] text-[9px] lg:text-[10px]'
-                                  : 'h-6 xl:h-7 rounded-[5px] text-[9px] lg:text-[10px] xl:text-[11px]'
-                              } font-semibold leading-none tracking-tighter border flex items-center justify-center transition-transform active:scale-95 cursor-pointer relative ${
-                                meta.bgClass
-                              } ${meta.textClass} ${meta.borderClass} ${
-                                conflict ? 'ring-2 ring-rose-500 ring-offset-0' : ''
+                                  ? 'px-0.5 md:px-[1px] py-0.5'
+                                  : 'px-0.5 md:px-[1px] py-1 xl:px-0.5'
+                              } text-center border-r border-slate-100 ${
+                                isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-700/40' : ''
+                              } ${
+                                conflict
+                                  ? 'bg-rose-50/60'
+                                  : isWeekend
+                                  ? 'bg-slate-50/70'
+                                  : ''
                               }`}
                             >
-                              <span>{meta.code}</span>
-                              {conflict ? (
-                                <span className="w-1.5 h-1.5 rounded-full bg-rose-600 absolute -top-0.5 -left-0.5" />
-                              ) : null}
-                              {cell.extraHours && cell.extraHours > 0 ? (
-                                <span className="w-1.5 h-1.5 rounded-full bg-teal-600 absolute -top-0.5 -right-0.5" />
-                              ) : cell.abonedHours && cell.abonedHours > 0 ? (
-                                <span className="w-1.5 h-1.5 rounded-full bg-sky-600 absolute -top-0.5 -right-0.5" />
-                              ) : cell.extraHours && cell.extraHours < 0 && cell.status !== 'BH' ? (
-                                <span className="w-1.5 h-1.5 rounded-full bg-rose-600 absolute -top-0.5 -right-0.5" />
-                              ) : null}
-                              {hasUnitOverride ? (
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 absolute -bottom-0.5 -right-0.5" />
-                              ) : null}
-                            </button>
-                            {!isExcelCompactMode && (
-                              <>
-                                {cell.extraHours && cell.extraHours > 0 ? (
-                                  <div className="text-[8px] xl:text-[9px] font-semibold text-teal-700 leading-none mt-0.5 tabular-nums truncate">
-                                    +{cell.extraHours}h
-                                  </div>
-                                ) : cell.abonedHours && cell.abonedHours > 0 ? (
-                                  <div className="text-[8px] font-semibold text-sky-700 leading-none mt-0.5 truncate">
-                                    DEC
-                                  </div>
-                                ) : cell.extraHours && cell.extraHours < 0 && cell.status !== 'BH' ? (
-                                  <div className="text-[8px] xl:text-[9px] font-semibold text-rose-700 leading-none mt-0.5 tabular-nums truncate">
-                                    {cell.extraHours}h
-                                  </div>
+                              <button
+                                type="button"
+                                onClick={() => openCellEditor(emp, slot)}
+                                title={`${emp.name} — Dia ${slot.shortDateLabel}: ${meta.label}${
+                                  conflict ? ` · ALERTA: ${conflict.description}` : ''
+                                }${
+                                  hasUnitOverride && cell.unitOverrideId
+                                    ? ` · Direcionado para ${getUnitName(cell.unitOverrideId)}`
+                                    : ''
+                                }${cell.note ? ` (${cell.note})` : ''}${
+                                  cell.updatedBy ? ` · Alterado por ${cell.updatedBy}` : ''
+                                }`}
+                                className={`w-[28px] md:w-full md:max-w-[34px] mx-auto ${
+                                  isExcelCompactMode
+                                    ? 'h-6 md:h-5 xl:h-6 rounded-[5px] md:rounded-[4px] text-[10px] md:text-[9px] lg:text-[10px]'
+                                    : 'h-7 md:h-6 xl:h-7 rounded-[6px] md:rounded-[5px] text-[10px] md:text-[9px] lg:text-[10px] xl:text-[11px]'
+                                } font-semibold leading-none tracking-tighter border flex items-center justify-center transition-transform active:scale-95 cursor-pointer relative ${
+                                  meta.bgClass
+                                } ${meta.textClass} ${meta.borderClass} ${
+                                  conflict ? 'ring-2 ring-rose-500 ring-offset-0' : ''
+                                }`}
+                              >
+                                <span>{meta.code}</span>
+                                {conflict ? (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-600 absolute -top-0.5 -left-0.5" />
                                 ) : null}
-                              </>
-                            )}
-                          </td>
-                        );
-                      })}
+                                {cell.extraHours && cell.extraHours > 0 ? (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-teal-600 absolute -top-0.5 -right-0.5" />
+                                ) : cell.abonedHours && cell.abonedHours > 0 ? (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-sky-600 absolute -top-0.5 -right-0.5" />
+                                ) : cell.extraHours && cell.extraHours < 0 && cell.status !== 'BH' ? (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-600 absolute -top-0.5 -right-0.5" />
+                                ) : null}
+                                {hasUnitOverride ? (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 absolute -bottom-0.5 -right-0.5" />
+                                ) : null}
+                              </button>
+                              {!isExcelCompactMode && (
+                                <>
+                                  {cell.extraHours && cell.extraHours > 0 ? (
+                                    <div className="text-[8px] xl:text-[9px] font-semibold text-teal-700 leading-none mt-0.5 tabular-nums truncate">
+                                      +{cell.extraHours}h
+                                    </div>
+                                  ) : cell.abonedHours && cell.abonedHours > 0 ? (
+                                    <div className="text-[8px] font-semibold text-sky-700 leading-none mt-0.5 truncate">
+                                      DEC
+                                    </div>
+                                  ) : cell.extraHours && cell.extraHours < 0 && cell.status !== 'BH' ? (
+                                    <div className="text-[8px] xl:text-[9px] font-semibold text-rose-700 leading-none mt-0.5 tabular-nums truncate">
+                                      {cell.extraHours}h
+                                    </div>
+                                  ) : null}
+                                </>
+                              )}
+                            </td>
+                          );
+                        })}
 
-                      {/* Colunas de Totais */}
-                      <td className="px-0 py-1 text-center text-[10px] xl:text-xs font-semibold text-slate-800 bg-slate-50/50 border-l border-slate-200 tabular-nums">
-                        {workShiftsTotal}
-                      </td>
-                      <td className="px-0 py-1 text-center text-[10px] xl:text-xs font-medium text-slate-600 bg-slate-50/30 border-l border-slate-100 tabular-nums">
-                        {folgasTotal}
-                      </td>
-                      <td className="px-0 py-1 text-center text-[10px] xl:text-xs font-semibold text-teal-700 bg-teal-50/20 border-l border-slate-100 tabular-nums">
-                        {bhTotal}
-                      </td>
-                      <td
-                        className={`px-0 py-1 text-center text-[10px] xl:text-xs font-semibold border-l border-slate-100 tabular-nums ${
-                          absencesTotal > 0
-                            ? 'text-rose-700 bg-rose-50/40'
-                            : 'text-slate-400 bg-slate-50/20'
-                        }`}
-                      >
-                        {absencesTotal}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-
-              {/* RADAR DE COBERTURA MÍNIMA NO RODAPÉ */}
-              <tfoot>
-                <tr className="bg-slate-50 border-t border-slate-200 font-semibold">
-                  <td className="sticky left-0 z-10 bg-slate-50 px-2 xl:px-2.5 py-1.5 text-[11px] xl:text-xs text-slate-800 border-r border-slate-200 overflow-hidden">
-                    <div className="truncate">Cobertura</div>
-                    <div className="text-[9px] xl:text-[10px] font-normal text-slate-500 truncate">
-                      Toque p/ folguista
-                    </div>
-                  </td>
-                  {visibleSlots.map((slot, idx) => {
-                    const cov = dailyCoverageMap[slot.isoDate];
-                    const hasDeficit = cov?.hasDeficit;
-                    const isFirstOfSecondFortnight =
-                      periodViewMode === 'CYCLE_16_15_FULL' &&
-                      slot.fortnightPart === 2 &&
-                      idx > 0 &&
-                      visibleSlots[idx - 1]?.fortnightPart === 1;
-                    const stackCoverage = visibleSlots.length > 16;
-
-                    return (
-                      <td
-                        key={slot.isoDate}
-                        className={`px-[1px] py-1 text-center border-r border-slate-200 ${
-                          isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-700/40' : ''
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setCoverageSlotModal(slot)}
-                          className={`w-full max-w-[34px] mx-auto py-0.5 px-0 rounded-[4px] text-[9px] xl:text-[10px] font-semibold border tabular-nums leading-none cursor-pointer ${
-                            hasDeficit
-                              ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                              : 'bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100'
+                        {/* Colunas de Totais */}
+                        <td className="px-0 py-1 text-center text-[10px] xl:text-xs font-semibold text-slate-800 bg-slate-50/50 border-l border-slate-200 tabular-nums">
+                          {workShiftsTotal}
+                        </td>
+                        <td className="px-0 py-1 text-center text-[10px] xl:text-xs font-medium text-slate-600 bg-slate-50/30 border-l border-slate-100 tabular-nums">
+                          {folgasTotal}
+                        </td>
+                        <td className="px-0 py-1 text-center text-[10px] xl:text-xs font-semibold text-teal-700 bg-teal-50/20 border-l border-slate-100 tabular-nums">
+                          {bhTotal}
+                        </td>
+                        <td
+                          className={`px-0 py-1 text-center text-[10px] xl:text-xs font-semibold border-l border-slate-100 tabular-nums ${
+                            absencesTotal > 0
+                              ? 'text-rose-700 bg-rose-50/40'
+                              : 'text-slate-400 bg-slate-50/20'
                           }`}
-                          title={
-                            hasDeficit
-                              ? `Déficit em ${slot.shortDateLabel}: ${cov.scheduledCount}/${cov.minRequired} escalados. Toque para ver quem está de folga.`
-                              : `Cobertura atingida em ${slot.shortDateLabel}: ${cov.scheduledCount}/${cov.minRequired}`
-                          }
                         >
-                          {stackCoverage ? (
-                            <>
-                              <span className="2xl:hidden block leading-none">
-                                {cov.scheduledCount}
-                              </span>
-                              <span className="2xl:hidden block text-[8px] opacity-75 leading-none mt-0.5">
-                                /{cov.minRequired}
-                              </span>
-                              <span className="hidden 2xl:inline">
-                                {cov.scheduledCount}/{cov.minRequired}
-                              </span>
-                            </>
-                          ) : (
-                            `${cov.scheduledCount}/${cov.minRequired}`
-                          )}
-                        </button>
-                      </td>
+                          {absencesTotal}
+                        </td>
+                      </tr>
                     );
                   })}
-                  <td
-                    colSpan={4}
-                    className="bg-slate-50 border-l border-slate-200 text-center text-[10px] xl:text-[11px] text-slate-500 px-1 tabular-nums truncate"
-                  >
-                    {filteredEmployees.length} prof.
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                </tbody>
+
+                {/* RADAR DE COBERTURA MÍNIMA NO RODAPÉ */}
+                <tfoot>
+                  <tr className="bg-slate-50 border-t border-slate-200 font-semibold">
+                    <td className="sticky left-0 z-10 bg-slate-50 px-2 xl:px-2.5 py-1.5 text-[11px] xl:text-xs text-slate-800 border-r border-slate-200 overflow-hidden shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] md:shadow-none">
+                      <div className="truncate">Cobertura</div>
+                      <div className="text-[9px] xl:text-[10px] font-normal text-slate-500 truncate">
+                        Toque p/ folguista
+                      </div>
+                    </td>
+                    {visibleSlots.map((slot, idx) => {
+                      const cov = dailyCoverageMap[slot.isoDate];
+                      const hasDeficit = cov?.hasDeficit;
+                      const isFirstOfSecondFortnight =
+                        periodViewMode === 'CYCLE_16_15_FULL' &&
+                        slot.fortnightPart === 2 &&
+                        idx > 0 &&
+                        visibleSlots[idx - 1]?.fortnightPart === 1;
+                      const stackCoverage = visibleSlots.length > 16;
+
+                      return (
+                        <td
+                          key={slot.isoDate}
+                          className={`px-0.5 md:px-[1px] py-1 text-center border-r border-slate-200 ${
+                            isFirstOfSecondFortnight ? 'border-l-2 border-l-teal-700/40' : ''
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setCoverageSlotModal(slot)}
+                            className={`w-[28px] md:w-full md:max-w-[34px] mx-auto py-0.5 px-0 rounded-[4px] text-[9px] xl:text-[10px] font-semibold border tabular-nums leading-none cursor-pointer ${
+                              hasDeficit
+                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                                : 'bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100'
+                            }`}
+                            title={
+                              hasDeficit
+                                ? `Déficit em ${slot.shortDateLabel}: ${cov.scheduledCount}/${cov.minRequired} escalados. Toque para ver quem está de folga.`
+                                : `Cobertura atingida em ${slot.shortDateLabel}: ${cov.scheduledCount}/${cov.minRequired}`
+                            }
+                          >
+                            {stackCoverage ? (
+                              <>
+                                <span className="2xl:hidden block leading-none">
+                                  {cov.scheduledCount}
+                                </span>
+                                <span className="2xl:hidden block text-[8px] opacity-75 leading-none mt-0.5">
+                                  /{cov.minRequired}
+                                </span>
+                                <span className="hidden 2xl:inline">
+                                  {cov.scheduledCount}/{cov.minRequired}
+                                </span>
+                              </>
+                            ) : (
+                              `${cov.scheduledCount}/${cov.minRequired}`
+                            )}
+                          </button>
+                        </td>
+                      );
+                    })}
+                    <td
+                      colSpan={4}
+                      className="bg-slate-50 border-l border-slate-200 text-center text-[10px] xl:text-[11px] text-slate-500 px-1 tabular-nums truncate"
+                    >
+                      {filteredEmployees.length} prof.
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </>
         )}
       </section>
 

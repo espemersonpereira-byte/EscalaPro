@@ -401,7 +401,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() =>
@@ -411,36 +411,36 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                 selectedDateFilter || undefined
               )
             }
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+            <Sparkles className="w-3.5 h-3.5 text-teal-700 shrink-0" />
             <span>Lançar Atestado / Horas</span>
           </button>
 
           <button
             type="button"
             onClick={() => onUpdateNav({ activePage: 'importar' })}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            <FileUp className="w-3.5 h-3.5 text-slate-500" />
+            <FileUp className="w-3.5 h-3.5 text-slate-500 shrink-0" />
             <span>Importar</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenEmployeeModal(null)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0C3A3E] hover:bg-[#147A7C] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
           >
-            <UserPlus className="w-3.5 h-3.5" />
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
             <span>+ Colaborador</span>
           </button>
         </div>
       </section>
 
       {/* Barra de Busca e Filtros de Status / Unidade / Função / Data */}
-      <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3.5 shadow-xs">
+      <section className="bg-white rounded-xl border border-slate-200 p-3 sm:p-4 space-y-3 shadow-xs">
         {/* Abas de Status Rápidas com Contadores */}
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200 overflow-x-auto">
           {(
             [
               { id: 'TODOS', label: 'Todos' },
@@ -468,7 +468,7 @@ export const CollaboratorsPage: React.FC<CollaboratorsPageProps> = ({
                   highlightAbsencesReport: tab.id === 'COM_FALTAS',
                 })
               }
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+              className={`shrink-0 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
                 navContext.collaboratorStatusFilter === tab.id
                   ? 'bg-white text-teal-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'

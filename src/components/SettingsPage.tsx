@@ -308,44 +308,53 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       )}
 
       {/* BARRA DE ABAS SIMPLIFICADA (3 ABAS LIMPAS) */}
-      <div className="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-xs">
+      <div className="grid grid-cols-3 gap-1 sm:gap-1.5 bg-white p-1 sm:p-1.5 rounded-2xl border border-slate-200/80 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveSettingsTab('PERFIL')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`flex items-center justify-center gap-1 sm:gap-2 py-2.5 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer min-w-0 ${
             activeSettingsTab === 'PERFIL'
               ? 'bg-[#0C3A3E] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
-          <UserCheck className="w-4 h-4 shrink-0" />
-          <span className="truncate">Perfil & Unidades</span>
+          <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">
+            <span className="sm:hidden">Perfil</span>
+            <span className="hidden sm:inline">Perfil &amp; Unidades</span>
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSettingsTab('NOTIFICACOES')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`flex items-center justify-center gap-1 sm:gap-2 py-2.5 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer min-w-0 ${
             activeSettingsTab === 'NOTIFICACOES'
               ? 'bg-[#0C3A3E] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
-          <Bell className="w-4 h-4 shrink-0" />
-          <span className="truncate">Notificações & App</span>
+          <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">
+            <span className="sm:hidden">Alertas</span>
+            <span className="hidden sm:inline">Notificações &amp; App</span>
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSettingsTab('SOBRE')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`flex items-center justify-center gap-1 sm:gap-2 py-2.5 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer min-w-0 ${
             activeSettingsTab === 'SOBRE'
               ? 'bg-[#0C3A3E] text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
           }`}
         >
-          <Info className="w-4 h-4 shrink-0" />
-          <span className="truncate">Sobre o App</span>
+          <Info className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">
+            <span className="sm:hidden">Sobre</span>
+            <span className="hidden sm:inline">Sobre o App</span>
+          </span>
         </button>
       </div>
 
